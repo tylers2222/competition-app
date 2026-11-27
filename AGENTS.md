@@ -1,5 +1,9 @@
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
+## Product: read this before you decide what to build
+
+The product docs are in [`docs/product/`](docs/product/README.md). Start with `docs/product/README.md`. They say who the app is for, what it does, what is in and out of scope, and the principles for what to build and what to stop. Follow them when you make a product decision. Statements marked **[Decided]** come from Tyler. Statements marked **[Assumption]** are not proven yet.
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:
