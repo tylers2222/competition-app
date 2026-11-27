@@ -68,7 +68,7 @@ See [jobs-and-core-loop.md](jobs-and-core-loop.md). In short: data sources fill 
 
 The rules behind each feature are in [scoring.md](scoring.md).
 
-1. **Group game.** Create a group of 3 to 8 friends and invite them. **[Decided]** _(Invite by link: [Assumption])_
+1. **Group game.** Create a group of 3 to 8 friends **[Decided]**, and invite them with a link **[Assumption]**.
 2. **Data sources.** Read steps and sleep from Apple Health. Food comes from a source that can be swapped per person. **[Decided]**
 3. **Constants.** Steps, sleep and food, with targets from the PubMed synthesis. Hitting one earns points; missing one earns nothing. **[Decided]**
 4. **Tasks.** Log a quantitative task (target versus actual) or a qualitative task (scored by Jev), with proof. **[Decided]**
