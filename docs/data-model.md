@@ -53,7 +53,7 @@ Tyler's decisions (2026-11-28):
 | `daily_metrics` | One daily total per person, metric and local day. Private to the owner (PRD §6.3). A missing row means "no data", never zero (principle 9). |
 | `target_rules` | The PubMed synthesis as versioned rules: a formula from profile inputs to a target, a safe min and max, the evidence and citations, and Tyler's approval (principle 7, risk T2). |
 | `game_targets` | Each person's target and safe limits per constant, copied from the rule and frozen when the game starts. |
-| `baselines` | A person's own past from Apple Health history, so they can beat it from day one (scoring.md). `metric` is a string so task categories can have baselines too (step 4). |
+| `baselines` | A person's own past from Apple Health history, so they can beat it from day one (scoring.md). It has either a `scoring_item_id` or a `task_category_id`, so task categories can have baselines too (step 4). |
 
 Tyler's decisions (2026-11-28):
 
@@ -74,7 +74,8 @@ In step 4, the fixed steps / sleep / food list became the `scoring_items` table.
 | `tasks` | Anything the person logs: quantitative (target versus actual) or qualitative. `status` keeps a Jev null as `scoring_failed`, never zero (principle 9). `struck` means a challenge took the points. |
 | `jev_results` | The Jev cache. One row per unique input. See "No drift" below. |
 | `jev_attempts` | One row per call to Jev, including retries and nulls. Gives the null rate (A9, risk T3). |
-| `score_entries` | The points ledger. The board is the sum of a person's rows in a game. One row per item, per day, per factor (`base`, `consistency`, `baseline`, `miss_penalty`), each with a `reason`. Penalty rows have negative points. A challenge that succeeds sets `struck_at`; nothing is deleted. |
+| `scored_items` | The parent of every set of points: one row per logged task (`task_id`) or per non-negotiable day (`local_date`), never both. Unique per task, and unique per (game, user, item, day). A challenge targets this row, and `struck_at` here strikes every point under it. |
+| `score_entries` | The points ledger. The board is the sum of a person's rows in a game whose parent is not struck. Each row hangs off a `scored_item` and has one factor (`base`, `consistency`, `baseline`, `miss_penalty`) and a `reason`. Penalty rows have negative points. Nothing is deleted. |
 
 ### No drift: the same input always gets the same score
 
@@ -95,6 +96,7 @@ Tyler's decisions (2026-11-28):
 - **Partial points for non-negotiables**, for how close you got, scored through Jev with the no-drift design above. The engineering design is delegated to the Engineering Lead.
 - **The item list and max points are fixed for everyone.** They are not set per game.
 - **Rest means downtime with no screens.** The person logs it.
+- **A challenge strikes the whole thing, bonuses included** (2026-11-28, after review). Points hang off a parent `scored_items` row. Striking it removes the base, streak and baseline points together. A strike also rescores later days of that item in the game, because a streak built on a struck day must break. The Jev cache keeps everything else the same.
 - **Jev classifies the task category.**
 - **Jev may see task text and proof.** This answers open question 11. Because non-negotiables get partial points through Jev, the normalized daily totals (for example, 6 h of sleep) also go to Jev. This changes the open-question 11 assumption that health data never goes to Jev.
 
@@ -102,8 +104,8 @@ Tyler's decisions (2026-11-28):
 
 | Entity | Why it exists |
 |---|---|
-| `task_proofs` | A photo, screenshot or link attached to a task (scoring.md, honesty layer 2). Private by default. Visible to the crew while the task has a challenge, or to someone with an access grant. |
-| `challenges` | A friend disputes a task (`task_id`) or a non-negotiable day (`score_entry_id`); exactly one of the two is set. `closes_at` = the earlier of `opened_at` + 24 h and the game end. |
+| `task_proofs` | A photo, screenshot or link attached to a task (scoring.md, honesty layer 2). Private by default. Visible to the crew while the task has a challenge, or to a requester after the owner reveals it. |
+| `challenges` | A friend disputes one `scored_item`: a task or a whole non-negotiable day. `closes_at` = the earlier of `opened_at` + 24 h and the game end. |
 | `challenge_votes` | One vote per eligible member: keep or strike. The challenged person cannot vote (A7). |
 | `data_requests` | "Tyler requests John's sleep for the week" (PRD §6.3). It names one owner, one thing (a `scoring_item_id`, or a task's proof) and one period. The owner reveals or declines. Once it is `revealed`, it stays open to the requester for good. |
 
@@ -165,4 +167,6 @@ These are not decided. The schema can hold any answer, because each one is store
 4. **PubMed target formulas** for each non-negotiable, including gym, run and rest (risk T2).
 5. **How rest is proven**: Apple's Screen Time data is not in HealthKit. For now, rest is self-reported with proof and can be challenged.
 6. **Gym and run data source**: assumed to be Apple Health workouts. Confirm the workout types that count.
-7. **Database product and backend**: not chosen (out of scope for COM-7).
+7. **Database product and backend**: not chosen (out of scope for COM-7). Supabase is the lead option: Postgres, Auth with Sign in with Apple, and Storage for proof.
+8. **A struck day**: does it count as a missed non-negotiable (miss penalty), or just zero?
+9. **Schema review findings** (Fable 5.2 review, 2026-11-28) still to apply: unique constraints, ledger duplicate guard, versioned scoring items, a final-game lock, date-based game boundaries, enforcing the one-way reveal, privacy of `reason` / the Jev cache / food targets / proof storage, and locking tasks after scoring.

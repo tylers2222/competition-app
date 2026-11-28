@@ -243,20 +243,26 @@ jev_attempts [icon: refresh-cw, color: red] {
   error text
 }
 
-score_entries [icon: hash, color: red] {
+scored_items [icon: package, color: red] {
   id uuid pk
   game_id uuid fk
   user_id uuid fk
   scoring_item_id uuid fk
-  task_id uuid fk
-  jev_result_id uuid fk
+  task_id uuid fk unique
   local_date date
+  struck_at timestamp
+  created_at timestamp
+}
+
+score_entries [icon: hash, color: red] {
+  id uuid pk
+  scored_item_id uuid fk
+  jev_result_id uuid fk
   factor enum "base | consistency | baseline | miss_penalty"
   points decimal
   max_points decimal
   reason string
   scoring_version int
-  struck_at timestamp
   created_at timestamp
 }
 
@@ -272,11 +278,8 @@ task_proofs [icon: image, color: yellow] {
 
 challenges [icon: alert-triangle, color: yellow] {
   id uuid pk
-  game_id uuid fk
-  task_id uuid fk
-  score_entry_id uuid fk
+  scored_item_id uuid fk
   challenger_user_id uuid fk
-  challenged_user_id uuid fk
   reason text
   opened_at timestamp
   closes_at timestamp
@@ -362,18 +365,16 @@ jev_results.rubric_id > rubrics.id
 jev_results.rubric_level_id > rubric_levels.id
 jev_results.task_category_id > task_categories.id
 jev_attempts.jev_result_id > jev_results.id
-score_entries.game_id > games.id
-score_entries.user_id > users.id
-score_entries.scoring_item_id > scoring_items.id
-score_entries.task_id > tasks.id
+scored_items.game_id > games.id
+scored_items.user_id > users.id
+scored_items.scoring_item_id > scoring_items.id
+scored_items.task_id - tasks.id
+score_entries.scored_item_id > scored_items.id
 score_entries.jev_result_id > jev_results.id
 
 task_proofs.task_id > tasks.id
-challenges.game_id > games.id
-challenges.task_id > tasks.id
-challenges.score_entry_id > score_entries.id
+challenges.scored_item_id > scored_items.id
 challenges.challenger_user_id > users.id
-challenges.challenged_user_id > users.id
 challenge_votes.challenge_id > challenges.id
 challenge_votes.voter_user_id > users.id
 data_requests.crew_id > crews.id
