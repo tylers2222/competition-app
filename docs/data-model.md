@@ -105,15 +105,14 @@ Tyler's decisions (2026-11-28):
 | `task_proofs` | A photo, screenshot or link attached to a task (scoring.md, honesty layer 2). Private by default. Visible to the crew while the task has a challenge, or to someone with an access grant. |
 | `challenges` | A friend disputes a task (`task_id`) or a non-negotiable day (`score_entry_id`); exactly one of the two is set. `closes_at` = the earlier of `opened_at` + 24 h and the game end. |
 | `challenge_votes` | One vote per eligible member: keep or strike. The challenged person cannot vote (A7). |
-| `data_requests` | "Tyler requests John's sleep for the week" (PRD §6.3). It names one owner, one thing (a `scoring_item_id`, or a task's proof) and one period. The owner approves or declines. |
-| `access_grants` | The minted access token. Only a hash is stored. It expires at the end of the requested period (A8). |
-| `data_access_log` | Every view through a grant, so the owner sees who looked and when (job 7.5). |
+| `data_requests` | "Tyler requests John's sleep for the week" (PRD §6.3). It names one owner, one thing (a `scoring_item_id`, or a task's proof) and one period. The owner reveals or declines. Once it is `revealed`, it stays open to the requester for good. |
 
 Tyler's decisions (2026-11-28):
 
 - Friends can challenge tasks **and** non-negotiable days (for example, steps from a shaken phone). A challenge shows the daily total to the crew.
 - A vote closes after 24 hours, or at the game end if that comes first.
 - Majority of votes cast. Everyone except the challenged person can vote. Strike wins only with more strike votes than keep votes. A tie or no votes keeps the points. This confirms A7.
+- **A reveal is a one-way switch.** When the owner approves, the data is open to the requester for good: no token, no expiry, no record of each view. This drops the `access_grants` and `data_access_log` tables, and overrides A8 (the token ends after the period) and job 7.5 (the owner sees who looked and when). A reveal should get its own UI moment; this is for the Design Lead.
 - A declined data request changes no points, but the crew can see that it was declined. They can still challenge. This answers open question 10.
 
 ## Step 6: stakes

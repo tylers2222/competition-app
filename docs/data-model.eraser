@@ -301,25 +301,9 @@ data_requests [icon: key, color: yellow] {
   task_id uuid fk
   period_start date
   period_end date
-  status enum "pending | approved | declined | expired"
+  status enum "pending | revealed | declined"
   decided_at timestamp
   created_at timestamp
-}
-
-access_grants [icon: unlock, color: yellow] {
-  id uuid pk
-  data_request_id uuid fk
-  token_hash string unique
-  expires_at timestamp
-  revoked_at timestamp
-  created_at timestamp
-}
-
-data_access_log [icon: eye, color: yellow] {
-  id uuid pk
-  access_grant_id uuid fk
-  viewer_user_id uuid fk
-  viewed_at timestamp
 }
 
 // Step 6: stakes. Tracked only; the app never holds or moves money.
@@ -397,9 +381,6 @@ data_requests.requester_user_id > users.id
 data_requests.owner_user_id > users.id
 data_requests.scoring_item_id > scoring_items.id
 data_requests.task_id > tasks.id
-access_grants.data_request_id - data_requests.id
-data_access_log.access_grant_id > access_grants.id
-data_access_log.viewer_user_id > users.id
 
 debts.game_id > games.id
 debts.from_user_id > users.id
