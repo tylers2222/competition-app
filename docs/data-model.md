@@ -1,0 +1,154 @@
+# Data model
+
+Status: draft for Tyler's approval. All 6 steps were walked through with Tyler on 2026-11-28 (Linear COM-7).
+
+- Diagram source: [`data-model.eraser`](data-model.eraser). This is Eraser ERD code. Eraser's free AI credits are used up, so to change the diagram, edit this file and paste it into the diagram's code panel.
+- Product rules behind it: [`docs/product/`](product/README.md).
+- The database product and backend are not chosen yet. This model is relational and does not depend on one.
+
+## Conventions
+
+- Primary keys are UUIDs named `id`.
+- Foreign keys are named `<table singular>_id`.
+- Timestamps are stored in UTC, as `created_at` and `updated_at`. Events use `<verb>_at`.
+- Table and column names are snake_case and plural for tables.
+- Rules that need a count or a check across rows (for example, a crew has 3 to 8 members) are app rules, not columns.
+
+## Step 1: users and crews
+
+| Entity | Why it exists |
+|---|---|
+| `users` | One person with an iPhone. `timezone` is needed for the week-end rule (risk F2). `healthkit_connected_at` records that the person connected Apple Health once at setup (job 2.4). |
+| `crews` | One group of 3 to 8 friends (PRD §4). |
+| `crew_members` | Links a user to a crew, with a role. `joined_at` lets a person who joins mid-week score right away (job 6.5). `left_at` keeps past weeks correct after someone leaves. |
+| `crew_invites` | The invite link shared in the group chat (job 6.2). It can expire and be revoked. |
+
+Tyler's decisions (2026-11-28):
+
+- A person can be in more than one crew. This answers open question 13.
+- The crew owner has admin powers: remove members, revoke invites and reset a week. Everyone else is equal.
+- Friends join with an invite link that can expire and be revoked.
+
+## Step 2: games
+
+| Entity | Why it exists |
+|---|---|
+| `games` | One competition period of one crew, with the start and end chosen when the game is set up. When `repeats` is true, the next game starts when this one ends, with the same length, and points to it through `previous_game_id`. `voided` is the owner's week reset (risks: "a way back"). Nothing is deleted, so past games stay as history (job 5.6). |
+| `game_participants` | Who plays in a game, and the frozen result per person: `final_points`, `final_rank` and `outcome`. One row per person, instead of a `winner_id` on the game, so shared titles fit. |
+
+Tyler's decisions (2026-11-28):
+
+- The game length is set during game setup: you start a game, invite friends and choose the start and end dates. This answers open question 7. It changes the docs: a "round" is a game of any length, not a fixed week.
+- Games run back to back: each game is one period with one result. When it ends, the next one starts with the same settings until someone stops it.
+- No grace period. When the game ends, it ends. Data that is not in by the end time does not count. Tyler: "There's a beauty to getting your data in on time."
+- A challenge still open at the end closes at the end time. Without a majority to remove the points, the task keeps them, and the result is final right away.
+- Ties share the title. Joint winners split the pot, and joint losers each pay. This answers open question 8.
+
+## Step 3: constants
+
+| Entity | Why it exists |
+|---|---|
+| `user_profiles` | The inputs the PubMed synthesis needs from a person: body weight, birth year (age), sex and goal (open question 5). One row per user. |
+| `data_sources` | Which plug-in feeds each person's metric. Scoring reads `daily_metrics`, never the provider, so a person can swap a food app without changing the rules (PRD §6.4, principle 10). |
+| `daily_metrics` | One daily total per person, metric and local day. Private to the owner (PRD §6.3). A missing row means "no data", never zero (principle 9). |
+| `target_rules` | The PubMed synthesis as versioned rules: a formula from profile inputs to a target, a safe min and max, the evidence and citations, and Tyler's approval (principle 7, risk T2). |
+| `game_targets` | Each person's target and safe limits per constant, copied from the rule and frozen when the game starts. |
+| `baselines` | A person's own past from Apple Health history, so they can beat it from day one (scoring.md). `metric` is a string so task categories can have baselines too (step 4). |
+
+Tyler's decisions (2026-11-28):
+
+- Only daily totals go to the server. Detailed Apple Health samples stay on the phone.
+- Targets are frozen when a game starts. A change to weight or goal counts from the next game.
+- Every target has a safe floor and ceiling from the evidence. Going past them does not earn the constant. This answers open question 6.
+- The app may store body weight, age (as birth year), sex and goal.
+
+In step 4, the fixed steps / sleep / food list became the `scoring_items` table. Every `metric` column in step 3 is now a `scoring_item_id`.
+
+## Step 4: scoring
+
+| Entity | Why it exists |
+|---|---|
+| `scoring_items` | The fixed list of things that score, the same for everyone. Each item is a **non-negotiable** (sleep, gym, run, walk, eat, rest) or a **nice-to-have** (side project, overtime). Each has `max_points` and a `miss_penalty`. `measured_by` says whether a data source or the person reports it. Versioned. |
+| `rubrics`, `rubric_levels` | The fixed options Jev picks from, each worth set points (open question 2). Versioned, so the rubric can change without changing old scores. |
+| `task_categories` | Jev classifies each task into a category (gym, coding, …), so a baseline compares like with like. |
+| `tasks` | Anything the person logs: quantitative (target versus actual) or qualitative. `status` keeps a Jev null as `scoring_failed`, never zero (principle 9). `struck` means a challenge took the points. |
+| `jev_results` | The Jev cache. One row per unique input. See "No drift" below. |
+| `jev_attempts` | One row per call to Jev, including retries and nulls. Gives the null rate (A9, risk T3). |
+| `score_entries` | The points ledger. The board is the sum of a person's rows in a game. One row per item, per day, per factor (`base`, `consistency`, `baseline`, `miss_penalty`), each with a `reason`. Penalty rows have negative points. A challenge that succeeds sets `struck_at`; nothing is deleted. |
+
+### No drift: the same input always gets the same score
+
+Tyler: "6h of 8h sleep, Jev last time gave it a 7 … if 2 numbers are the same and there's drift users will complain."
+
+1. **Normalize the input.** Before Jev sees it, the input is rounded to a fixed grid (for example, sleep to 15 minutes, steps to 100) and written as canonical JSON. 6 h 02 min and 6 h 04 min are the same input.
+2. **Fingerprint it.** `fingerprint` = hash of (purpose, scoring item, normalized input, rubric version, Jev model version). It is unique in `jev_results`.
+3. **Cache first.** Before calling Jev, look up the fingerprint. On a hit, reuse the stored answer. Jev is called once per unique input, ever.
+4. **Pin versions per game.** `games.scoring_version` and `games.jev_model_version` are set when the game starts. Everyone in a game is scored by the same rubric and model, even if a newer one ships mid-game.
+5. **Never rescore a final game.** Results stay as they were. A new rubric or model starts with the next game.
+
+So two people with the same input in the same game always get the same points, and rescoring a game gives the same answer from the cache.
+
+Tyler's decisions (2026-11-28):
+
+- **Two buckets:** non-negotiables (sleep, gym, run, walk, eat, rest) and nice-to-haves (side project, overtime, coding after work). Nice-to-haves are scored by Jev, up to a max.
+- **Score all, then subtract.** Points for what you did, minus a penalty for each missed non-negotiable. This overrides the recommendation (score each item and add, with no penalty), and it changes the [Decided] rule "missing a constant earns nothing".
+- **Partial points for non-negotiables**, for how close you got, scored through Jev with the no-drift design above. The engineering design is delegated to the Engineering Lead.
+- **The item list and max points are fixed for everyone.** They are not set per game.
+- **Rest means downtime with no screens.** The person logs it.
+- **Jev classifies the task category.**
+- **Jev may see task text and proof.** This answers open question 11. Because non-negotiables get partial points through Jev, the normalized daily totals (for example, 6 h of sleep) also go to Jev. This changes the open-question 11 assumption that health data never goes to Jev.
+
+## Step 5: proof, challenges, votes and data requests
+
+| Entity | Why it exists |
+|---|---|
+| `task_proofs` | A photo, screenshot or link attached to a task (scoring.md, honesty layer 2). Private by default. Visible to the crew while the task has a challenge, or to someone with an access grant. |
+| `challenges` | A friend disputes a task (`task_id`) or a non-negotiable day (`score_entry_id`); exactly one of the two is set. `closes_at` = the earlier of `opened_at` + 24 h and the game end. |
+| `challenge_votes` | One vote per eligible member: keep or strike. The challenged person cannot vote (A7). |
+| `data_requests` | "Tyler requests John's sleep for the week" (PRD §6.3). It names one owner, one thing (a `scoring_item_id`, or a task's proof) and one period. The owner approves or declines. |
+| `access_grants` | The minted access token. Only a hash is stored. It expires at the end of the requested period (A8). |
+| `data_access_log` | Every view through a grant, so the owner sees who looked and when (job 7.5). |
+
+Tyler's decisions (2026-11-28):
+
+- Friends can challenge tasks **and** non-negotiable days (for example, steps from a shaken phone). A challenge shows the daily total to the crew.
+- A vote closes after 24 hours, or at the game end if that comes first.
+- Majority of votes cast. Everyone except the challenged person can vote. Strike wins only with more strike votes than keep votes. A tie or no votes keeps the points. This confirms A7.
+- A declined data request changes no points, but the crew can see that it was declined. They can still challenge. This answers open question 10.
+
+## Step 6: stakes
+
+| Entity | Why it exists |
+|---|---|
+| `games.buy_in_amount`, `games.currency` | One buy-in per game, set at game setup and frozen for the game. It can be zero. |
+| `game_participants.in_pot` | Each player opts in or out of the pot. A player who is out still plays for bragging rights. |
+| `debts` | Who owes whom when a game ends. The payer marks it paid (`marked_paid_at`), and the person paid confirms it (`confirmed_at`, job 5.5). The app never holds or moves money (principle 12). |
+
+The winner's title has no table. It comes from `game_participants.outcome` of the crew's last final game.
+
+Tyler's decisions (2026-11-28):
+
+- Everyone in the pot pays in, and the winner takes the pot. Joint winners split it. This answers open question 9.
+- The game creator sets the buy-in at setup, and each player opts in or out.
+
+## Changes to the product docs
+
+Tyler's answers in this walkthrough change some product docs. The Product Lead should update them:
+
+1. **Weekly rounds become games of any length** (scoring.md "When someone wins", jobs 1 and 5). Each game's start and end are set at setup, and games can repeat back to back.
+2. **No grace period**: data and challenges count only until the game ends (risk F2, open question 7).
+3. **Missing a constant earns nothing → partial points plus a miss penalty** (scoring.md "Constants", principle "no penalty"). The constants are now the non-negotiables (sleep, gym, run, walk, eat, rest), fixed for everyone.
+4. **Health data goes to Jev**, as normalized daily totals for partial points. Proof also goes to Jev (open question 11).
+5. **Rest** is a new non-negotiable, logged by the person as downtime with no screens.
+
+## Open questions
+
+These are not decided. The schema can hold any answer, because each one is stored as data, not structure.
+
+1. **Point values**: the `max_points` and `miss_penalty` of each scoring item, and the points of each rubric level (open questions 1 and 2).
+2. **Consistency and baseline bonuses**: how they turn into points (open question 3). The ledger has the `consistency` and `baseline` factors ready.
+3. **Input normalization grid** for the Jev cache: how coarsely to round each item (for example, 15 minutes of sleep). The rounding should be small enough to stay fair and coarse enough to stop drift.
+4. **PubMed target formulas** for each non-negotiable, including gym, run and rest (risk T2).
+5. **How rest is proven**: Apple's Screen Time data is not in HealthKit. For now, rest is self-reported with proof and can be challenged.
+6. **Gym and run data source**: assumed to be Apple Health workouts. Confirm the workout types that count.
+7. **Database product and backend**: not chosen (out of scope for COM-7).

@@ -4,6 +4,10 @@ This is an Expo/React Native mobile application. Prioritize mobile-first pattern
 
 The product docs are in [`docs/product/`](docs/product/README.md). Start with `docs/product/README.md`. They say who the app is for, what it does, what is in and out of scope, and the principles for what to build and what to stop. Follow them when you make a product decision. Statements marked **[Decided]** come from Tyler. Statements marked **[Assumption]** are not proven yet.
 
+## Data model
+
+The database design is in [`docs/data-model.md`](docs/data-model.md). It links to the ERD in Eraser and records Tyler's decisions on the data model. The ERD source is [`docs/data-model.eraser`](docs/data-model.eraser). Read it before you add a table, a column or a scoring rule.
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:

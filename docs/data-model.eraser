@@ -1,0 +1,368 @@
+title Compete on Anything: database ERD
+
+// Step 1: users and crews
+users [icon: user, color: blue] {
+  id uuid pk
+  display_name string
+  avatar_url string
+  timezone string
+  healthkit_connected_at timestamp
+  created_at timestamp
+  updated_at timestamp
+}
+
+crews [icon: users, color: green] {
+  id uuid pk
+  name string
+  created_by_user_id uuid fk
+  created_at timestamp
+  updated_at timestamp
+}
+
+crew_members [icon: user-check, color: green] {
+  id uuid pk
+  crew_id uuid fk
+  user_id uuid fk
+  role enum "owner | member"
+  joined_at timestamp
+  left_at timestamp
+}
+
+crew_invites [icon: link, color: green] {
+  id uuid pk
+  crew_id uuid fk
+  code string unique
+  created_by_user_id uuid fk
+  expires_at timestamp
+  revoked_at timestamp
+  created_at timestamp
+}
+
+// Step 2: games (one period, one result, back to back)
+games [icon: flag, color: orange] {
+  id uuid pk
+  crew_id uuid fk
+  previous_game_id uuid fk
+  starts_at timestamp
+  ends_at timestamp
+  repeats boolean
+  buy_in_amount decimal
+  currency string
+  scoring_version int
+  jev_model_version string
+  status enum "scheduled | active | final | voided"
+  finalized_at timestamp
+  voided_at timestamp
+  voided_by_user_id uuid fk
+  created_by_user_id uuid fk
+  created_at timestamp
+}
+
+game_participants [icon: award, color: orange] {
+  id uuid pk
+  game_id uuid fk
+  user_id uuid fk
+  joined_at timestamp
+  in_pot boolean
+  final_points decimal
+  final_rank int
+  outcome enum "winner | loser | none"
+}
+
+// Step 3: non-negotiables data. Raw data is private.
+user_profiles [icon: clipboard, color: purple] {
+  user_id uuid pk fk
+  body_weight_kg decimal
+  birth_year int
+  sex enum "female | male"
+  goal enum "bulk | cut | maintain"
+  updated_at timestamp
+}
+
+data_sources [icon: smartphone, color: purple] {
+  id uuid pk
+  user_id uuid fk
+  scoring_item_id uuid fk
+  provider string
+  connected_at timestamp
+  disconnected_at timestamp
+}
+
+daily_metrics [icon: activity, color: purple] {
+  id uuid pk
+  user_id uuid fk
+  scoring_item_id uuid fk
+  data_source_id uuid fk
+  local_date date
+  value decimal
+  unit string
+  synced_at timestamp
+}
+
+target_rules [icon: book-open, color: purple] {
+  id uuid pk
+  scoring_item_id uuid fk
+  version int
+  formula json
+  safe_min decimal
+  safe_max decimal
+  evidence_summary text
+  citations json
+  approved_at timestamp
+}
+
+game_targets [icon: target, color: purple] {
+  id uuid pk
+  game_id uuid fk
+  user_id uuid fk
+  scoring_item_id uuid fk
+  target_rule_id uuid fk
+  target_value decimal
+  safe_min decimal
+  safe_max decimal
+  unit string
+}
+
+baselines [icon: trending-up, color: purple] {
+  id uuid pk
+  user_id uuid fk
+  scoring_item_id uuid fk
+  task_category_id uuid fk
+  value decimal
+  window_start date
+  window_end date
+  computed_at timestamp
+}
+
+// Step 4: scoring. Fixed item list for everyone. Score all, then subtract.
+scoring_items [icon: list, color: red] {
+  id uuid pk
+  key string unique
+  name string
+  bucket enum "non_negotiable | nice_to_have"
+  measured_by enum "data_source | self_report"
+  max_points decimal
+  miss_penalty decimal
+  unit string
+  version int
+  active boolean
+}
+
+rubrics [icon: layers, color: red] {
+  id uuid pk
+  scoring_item_id uuid fk
+  version int
+  created_at timestamp
+}
+
+rubric_levels [icon: bar-chart, color: red] {
+  id uuid pk
+  rubric_id uuid fk
+  rank int
+  label string
+  description text
+  points decimal
+}
+
+task_categories [icon: tag, color: red] {
+  id uuid pk
+  name string unique
+  created_at timestamp
+}
+
+tasks [icon: check-square, color: red] {
+  id uuid pk
+  game_id uuid fk
+  user_id uuid fk
+  scoring_item_id uuid fk
+  task_category_id uuid fk
+  kind enum "quantitative | qualitative"
+  title string
+  description text
+  target_value decimal
+  actual_value decimal
+  unit string
+  honesty_layer enum "data_source | proof | honor"
+  status enum "pending_scoring | scored | scoring_failed | struck"
+  performed_at timestamp
+  logged_at timestamp
+}
+
+jev_results [icon: cpu, color: red] {
+  id uuid pk
+  fingerprint string unique
+  purpose enum "score | classify"
+  rubric_id uuid fk
+  model_version string
+  normalized_input json
+  rubric_level_id uuid fk
+  task_category_id uuid fk
+  probability decimal
+  status enum "ok | null | error"
+  created_at timestamp
+}
+
+jev_attempts [icon: refresh-cw, color: red] {
+  id uuid pk
+  jev_result_id uuid fk
+  attempted_at timestamp
+  outcome enum "ok | null | error"
+  error text
+}
+
+score_entries [icon: hash, color: red] {
+  id uuid pk
+  game_id uuid fk
+  user_id uuid fk
+  scoring_item_id uuid fk
+  task_id uuid fk
+  jev_result_id uuid fk
+  local_date date
+  factor enum "base | consistency | baseline | miss_penalty"
+  points decimal
+  max_points decimal
+  reason string
+  scoring_version int
+  struck_at timestamp
+  created_at timestamp
+}
+
+// Step 5: proof, challenges, votes, data requests
+task_proofs [icon: image, color: yellow] {
+  id uuid pk
+  task_id uuid fk
+  kind enum "photo | screenshot | link"
+  storage_key string
+  url string
+  created_at timestamp
+}
+
+challenges [icon: alert-triangle, color: yellow] {
+  id uuid pk
+  game_id uuid fk
+  task_id uuid fk
+  score_entry_id uuid fk
+  challenger_user_id uuid fk
+  challenged_user_id uuid fk
+  reason text
+  opened_at timestamp
+  closes_at timestamp
+  status enum "open | upheld | rejected"
+  resolved_at timestamp
+}
+
+challenge_votes [icon: thumbs-up, color: yellow] {
+  id uuid pk
+  challenge_id uuid fk
+  voter_user_id uuid fk
+  vote enum "keep | strike"
+  voted_at timestamp
+}
+
+data_requests [icon: key, color: yellow] {
+  id uuid pk
+  crew_id uuid fk
+  requester_user_id uuid fk
+  owner_user_id uuid fk
+  scoring_item_id uuid fk
+  task_id uuid fk
+  period_start date
+  period_end date
+  status enum "pending | approved | declined | expired"
+  decided_at timestamp
+  created_at timestamp
+}
+
+access_grants [icon: unlock, color: yellow] {
+  id uuid pk
+  data_request_id uuid fk
+  token_hash string unique
+  expires_at timestamp
+  revoked_at timestamp
+  created_at timestamp
+}
+
+data_access_log [icon: eye, color: yellow] {
+  id uuid pk
+  access_grant_id uuid fk
+  viewer_user_id uuid fk
+  viewed_at timestamp
+}
+
+// Step 6: stakes. Tracked only; the app never holds or moves money.
+debts [icon: dollar-sign, color: gray] {
+  id uuid pk
+  game_id uuid fk
+  from_user_id uuid fk
+  to_user_id uuid fk
+  amount decimal
+  currency string
+  marked_paid_at timestamp
+  confirmed_at timestamp
+  created_at timestamp
+}
+
+crew_members.user_id > users.id
+crew_members.crew_id > crews.id
+crews.created_by_user_id > users.id
+crew_invites.crew_id > crews.id
+crew_invites.created_by_user_id > users.id
+
+games.crew_id > crews.id
+games.previous_game_id - games.id
+games.voided_by_user_id > users.id
+games.created_by_user_id > users.id
+game_participants.game_id > games.id
+game_participants.user_id > users.id
+
+user_profiles.user_id - users.id
+data_sources.user_id > users.id
+data_sources.scoring_item_id > scoring_items.id
+daily_metrics.user_id > users.id
+daily_metrics.scoring_item_id > scoring_items.id
+daily_metrics.data_source_id > data_sources.id
+target_rules.scoring_item_id > scoring_items.id
+game_targets.game_id > games.id
+game_targets.user_id > users.id
+game_targets.scoring_item_id > scoring_items.id
+game_targets.target_rule_id > target_rules.id
+baselines.user_id > users.id
+baselines.scoring_item_id > scoring_items.id
+baselines.task_category_id > task_categories.id
+
+rubrics.scoring_item_id > scoring_items.id
+rubric_levels.rubric_id > rubrics.id
+tasks.game_id > games.id
+tasks.user_id > users.id
+tasks.scoring_item_id > scoring_items.id
+tasks.task_category_id > task_categories.id
+jev_results.rubric_id > rubrics.id
+jev_results.rubric_level_id > rubric_levels.id
+jev_results.task_category_id > task_categories.id
+jev_attempts.jev_result_id > jev_results.id
+score_entries.game_id > games.id
+score_entries.user_id > users.id
+score_entries.scoring_item_id > scoring_items.id
+score_entries.task_id > tasks.id
+score_entries.jev_result_id > jev_results.id
+
+task_proofs.task_id > tasks.id
+challenges.game_id > games.id
+challenges.task_id > tasks.id
+challenges.score_entry_id > score_entries.id
+challenges.challenger_user_id > users.id
+challenges.challenged_user_id > users.id
+challenge_votes.challenge_id > challenges.id
+challenge_votes.voter_user_id > users.id
+data_requests.crew_id > crews.id
+data_requests.requester_user_id > users.id
+data_requests.owner_user_id > users.id
+data_requests.scoring_item_id > scoring_items.id
+data_requests.task_id > tasks.id
+access_grants.data_request_id - data_requests.id
+data_access_log.access_grant_id > access_grants.id
+data_access_log.viewer_user_id > users.id
+
+debts.game_id > games.id
+debts.from_user_id > users.id
+debts.to_user_id > users.id
