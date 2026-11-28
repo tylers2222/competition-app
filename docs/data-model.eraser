@@ -11,6 +11,39 @@ users [icon: user, color: blue] {
   updated_at timestamp
 }
 
+// Step 7: sign-in. Sign in with Apple only.
+user_identities [icon: log-in, color: blue] {
+  id uuid pk
+  user_id uuid fk
+  provider enum "apple"
+  provider_subject string
+  email string
+  is_private_relay_email boolean
+  linked_at timestamp
+  last_login_at timestamp
+}
+
+sessions [icon: lock, color: blue] {
+  id uuid pk
+  user_id uuid fk
+  device_id uuid fk
+  refresh_token_hash string unique
+  created_at timestamp
+  last_used_at timestamp
+  expires_at timestamp
+  revoked_at timestamp
+}
+
+devices [icon: smartphone, color: blue] {
+  id uuid pk
+  user_id uuid fk
+  name string
+  push_token string
+  platform enum "ios"
+  created_at timestamp
+  updated_at timestamp
+}
+
 crews [icon: users, color: green] {
   id uuid pk
   name string
@@ -301,6 +334,11 @@ debts [icon: dollar-sign, color: gray] {
   confirmed_at timestamp
   created_at timestamp
 }
+
+user_identities.user_id > users.id
+sessions.user_id > users.id
+sessions.device_id > devices.id
+devices.user_id > users.id
 
 crew_members.user_id > users.id
 crew_members.crew_id > crews.id

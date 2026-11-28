@@ -131,6 +131,21 @@ Tyler's decisions (2026-11-28):
 - Everyone in the pot pays in, and the winner takes the pot. Joint winners split it. This answers open question 9.
 - The game creator sets the buy-in at setup, and each player opts in or out.
 
+## Step 7: sign-in
+
+Added after the walkthrough, when Tyler asked where the login tables were.
+
+| Entity | Why it exists |
+|---|---|
+| `user_identities` | Links a user to a sign-in provider. `provider` + `provider_subject` (Apple's stable user ID) is unique. Apple can hide the real email behind a relay address, so `is_private_relay_email` records that. |
+| `sessions` | One row per signed-in device, with a hashed refresh token. Revoking a session signs a lost phone out. |
+| `devices` | Each phone and its push token, so the app can notify the crew when a challenge or data request opens (jobs 4.5 and 7.2). |
+
+Tyler's decisions (2026-11-28):
+
+- Sign in with Apple only. The `provider` enum can take more providers later without a schema change.
+- If the backend we pick has built-in auth (for example, Supabase or Firebase), it owns identities and sessions, and only `users` and `devices` stay ours. The backend is still open.
+
 ## Changes to the product docs
 
 Tyler's answers in this walkthrough change some product docs. The Product Lead should update them:
