@@ -104,6 +104,8 @@ jobs:
           KEY="maestro-ios-app-$ImageOS-$XCODE-$FINGERPRINT"
           echo "Native cache key: $KEY"
           echo "key=$KEY" >> "$GITHUB_OUTPUT"
+          echo "ccache-key=maestro-ios-ccache-$ImageOS-$XCODE-$FINGERPRINT" >> "$GITHUB_OUTPUT"
+          echo "ccache-prefix=maestro-ios-ccache-$ImageOS-$XCODE-" >> "$GITHUB_OUTPUT"
 
       - name: Restore the cached native build
         id: native-cache
@@ -112,9 +114,44 @@ jobs:
           path: build
           key: ${{ steps.native-key.outputs.key }}
 
+      # On a miss the app is built from this commit's native inputs. Most of
+      # that time is clang compiling the pods that ship as source (RNScreens,
+      # Reanimated, Worklets and more). ccache keeps each object file keyed on
+      # its preprocessed source and compiler flags, so the cache from the
+      # nearest older fingerprint (restore-keys) is safe to start from: a
+      # file whose inputs changed is compiled again, one that did not is
+      # reused. The .app itself is never reused across fingerprints.
+      - name: Restore the compiler cache
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.ccache
+          key: ${{ steps.native-key.outputs.ccache-key }}
+          restore-keys: ${{ steps.native-key.outputs.ccache-prefix }}
+
       - name: Build a Release app for the iOS Simulator
         if: steps.native-cache.outputs.cache-hit != 'true'
-        run: npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
+        env:
+          # React Native's Podfile hook points CC/CXX at ccache when this is 1.
+          USE_CCACHE: "1"
+          CCACHE_VERSION: 4.14.3
+        run: |
+          mkdir -p "$RUNNER_TEMP/ccache-bin"
+          curl -fsSL "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/ccache-$CCACHE_VERSION-darwin.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP/ccache-bin" --strip-components 1
+          export PATH="$RUNNER_TEMP/ccache-bin:$PATH"
+          export CCACHE_DIR="$HOME/.ccache"
+          ccache --version | head -1
+          ccache --zero-stats
+          npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
+          ccache --show-stats --verbose
+
+      - name: Save the compiler cache
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.ccache
+          key: ${{ steps.native-key.outputs.ccache-key }}
 
       # Saved right after the build, so a later failing flow still leaves
       # the cache for the next run.
