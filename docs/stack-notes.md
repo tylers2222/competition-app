@@ -36,3 +36,19 @@ Verified facts about the libraries and tools in this app. One heading per librar
 ## Supabase CLI
 
 - The CLI that `supabase/setup-cli@v1` installs with `version: latest` (29 Nov 2026) refuses a `[inbucket]` section in `supabase/config.toml` ("inbucket in supabase/config.toml is no longer supported. Use local_smtp instead."), for `start`, `stop` and `db push --remote` alike. The section is now `[local_smtp]`. Source: the CI logs of competition-app PR #6. Checked 29 Nov 2026.
+
+## @expo/fingerprint (0.22.0, with SDK 58)
+
+- `npx @expo/fingerprint fingerprint:generate --platform ios` prints JSON; `.hash` is the fingerprint. On this app its sources are `.gitignore`, the files the Expo config names (icon), the iOS autolinking config, the Expo config, `package.json` scripts and every autolinked native package's `package.json`. No file under `src/` is a source, so a JS-only change keeps the hash. Source: measured in this repo; options in https://docs.expo.dev/versions/v58.0.0/sdk/fingerprint/ (29 Nov 2026).
+
+## Expo CLI `export:embed` (SDK 58, @expo/cli 58.1.22)
+
+- The command the Xcode build phase runs to embed the JS bundle. Flags include `--entry-file`, `--platform`, `--dev`, `--minify`, `--bytecode` (Hermes bytecode, Release only), `--reset-cache`, `--bundle-output`, `--assets-dest`. The iOS Release bundle is `<app>/main.jsbundle`, assets at the app root. The entry file comes from `node -e "require('expo/scripts/resolveAppEntry')" <root> ios absolute`. Source: `npx expo export:embed --help`, `node_modules/react-native/scripts/react-native-xcode.sh` (29 Nov 2026). The Maestro job uses this to put a fresh bundle into a cached `.app`, then re-signs it ad hoc (`codesign --force --sign - --preserve-metadata=identifier,entitlements,flags`).
+
+## actions/cache
+
+- `actions/cache/restore` outputs `cache-hit` (exact key match). A PR can restore caches saved on the default branch, not caches from other PRs, so the Maestro workflow also runs on push to master. Source: https://github.com/actions/cache and restore/README.md (29 Nov 2026).
+
+## Maestro CLI (continued)
+
+- On a fresh `macos-26` runner the iOS driver once failed to start in the default time ("iOS driver not ready in time"); CI sets `MAESTRO_DRIVER_STARTUP_TIMEOUT=180000` (ms) on the flows step. Source: run 46228974559 (29 Nov 2026).

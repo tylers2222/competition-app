@@ -1,26 +1,37 @@
 name: Maestro
 
-# macOS minutes cost about 10x Linux, so this job runs only when a PR
-# touches app code, native config, the Maestro flows or this file.
-# package.json / package-lock.json are left out on purpose: the request is screens only.
+# macOS minutes cost about 10x Linux, so this job runs only when a change
+# touches app code, native config, dependencies, the Maestro flows or this
+# file. package.json and package-lock.json are in the list because a
+# dependency change can change the native build (see the cache below).
+# The push to master runs seed the native build cache: a PR can restore a
+# cache saved on master, but not one saved on another PR.
 on:
   pull_request:
-    paths:
+    paths: &paths
       - "src/**"
       - "assets/**"
       - "app.json"
+      - "package.json"
+      - "package-lock.json"
       - ".maestro/**"
       - ".github/workflows/maestro.yml"
+  push:
+    branches: [master]
+    paths: *paths
 
 concurrency:
   group: maestro-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer PR commit replaces the older run. A master run is left to
+  # finish, so it saves its cache.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   maestro-ios:
     # Standard GitHub-hosted arm64 runner: free on a public repo.
     runs-on: macos-26
-    timeout-minutes: 45
+    # A cold native build took 39 min after #6 (run 46230820306).
+    timeout-minutes: 60
     env:
       CI: "1"
       # app.json carries the bundle id on this branch, and the step below
@@ -50,8 +61,71 @@ jobs:
           mv app.json.tmp app.json
           echo "APP_ID=$(jq -r '.expo.ios.bundleIdentifier' app.json)" >> "$GITHUB_ENV"
 
+      # The native build (pods, React Native, Expo modules: about 24 min) is
+      # cached, keyed on a fingerprint of the native inputs only: native
+      # dependencies and their versions, the app config and the files it
+      # names, package.json scripts, plus the runner image and Xcode version.
+      # JavaScript under src/ is not an input, so a JS-only change restores
+      # the cache. Runs after the bundle-id step, which changes app.json.
+      - name: Fingerprint the native inputs
+        id: native-key
+        run: |
+          FINGERPRINT=$(npx @expo/fingerprint fingerprint:generate --platform ios \
+            | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0)).hash)')
+          XCODE=$(xcodebuild -version | head -1 | tr -cd '[:alnum:].')
+          KEY="maestro-ios-app-$ImageOS-$XCODE-$FINGERPRINT"
+          echo "Native cache key: $KEY"
+          echo "key=$KEY" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the cached native build
+        id: native-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: build
+          key: ${{ steps.native-key.outputs.key }}
+
       - name: Build a Release app for the iOS Simulator
+        if: steps.native-cache.outputs.cache-hit != 'true'
         run: npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
+
+      # Saved right after the build, so a later failing flow still leaves
+      # the cache for the next run.
+      - name: Save the native build to the cache
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: build
+          key: ${{ steps.native-key.outputs.key }}
+
+      # A Release .app embeds its JS bundle, so a restored app would run the
+      # screens of the commit that built it. Every run bundles the current
+      # code the way the Xcode build phase does (Hermes bytecode, main.jsbundle
+      # and assets at the app root) and puts it in the app. Changing files
+      # breaks the app's signature, so it is signed again (ad hoc, as Xcode
+      # signs Simulator builds), keeping its entitlements.
+      - name: Put a fresh JS bundle in the app
+        run: |
+          APP=$(ls -d build/*.app)
+          if /usr/libexec/PlistBuddy -c 'Print :RCTUseAssetCatalog' "$APP/Info.plist" 2>/dev/null | grep -qiE '^(true|yes|1)$'; then
+            echo "::error::The app uses the RN asset catalog (RCTUseAssetCatalog); this step does not rebuild it."
+            exit 1
+          fi
+          ENTRY=$(node -e "require('expo/scripts/resolveAppEntry')" "$PWD" ios absolute)
+          rm -rf "$APP/main.jsbundle" "$APP/assets"
+          npx expo export:embed \
+            --entry-file "$ENTRY" \
+            --platform ios \
+            --dev false \
+            --minify false \
+            --bytecode \
+            --reset-cache \
+            --bundle-output "$APP/main.jsbundle" \
+            --assets-dest "$APP"
+          codesign --force --sign - --timestamp=none \
+            --preserve-metadata=identifier,entitlements,flags "$APP"
+          codesign --verify --verbose=2 "$APP"
+          echo "Bundle for ${GITHUB_SHA}: $(shasum -a 256 "$APP/main.jsbundle")"
+          echo "Native build from cache: ${{ steps.native-cache.outputs.cache-hit == 'true' }}"
 
       - name: Boot a simulator and install the app
         run: |
@@ -69,6 +143,11 @@ jobs:
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
       - name: Run the Maestro flows
+        env:
+          # A restored build reaches this step minutes sooner after the
+          # simulator boots, and the default driver start time ran out once
+          # (run 46228974559). Milliseconds.
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "180000"
         run: |
           maestro --version
           maestro --device "$UDID" test .maestro \
