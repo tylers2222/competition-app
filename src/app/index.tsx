@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { useFirstRun } from '@/lib/first-run-state';
 import { hrefFor } from '@/lib/model';
+import { readPendingInviteCode } from '@/lib/store';
 import { color } from '@/theme/tokens';
 
 /**
@@ -19,6 +20,16 @@ export default function Index() {
         <ActivityIndicator color={color.label2} />
       </View>
     );
+  }
+
+  // S2-3 with SN-1: a link tapped before signing in is delivered here, once
+  // the person is signed in and has a name, so screen N still comes before
+  // the invitation. `/join/{code}` consumes the code and comes back.
+  const pendingCode = readPendingInviteCode();
+  const waitingOnAccount = destination.screen === 'sign-in' || destination.screen === 'name';
+
+  if (pendingCode && !waitingOnAccount) {
+    return <Redirect href={`/join/${pendingCode}`} />;
   }
 
   return <Redirect href={hrefFor(destination)} />;

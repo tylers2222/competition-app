@@ -8,7 +8,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as backend from '@/lib/backend';
 import { MESSAGES } from '@/lib/errors';
 import { useFirstRun } from '@/lib/first-run-state';
-import { readPendingInviteCode } from '@/lib/store';
 import { GUTTER, color, space, text } from '@/theme/tokens';
 
 /**
@@ -40,18 +39,9 @@ export default function SignIn() {
 
       await refresh();
 
-      // S2-3: a link tapped before signing in is delivered now, so the
-      // person lands on the invitation they came for.
-      const pendingCode = readPendingInviteCode();
-
-      if (pendingCode) {
-        router.replace(`/join/${pendingCode}`);
-
-        return;
-      }
-
-      // S1-10: the launch table decides the next screen, so this goes back
-      // to the one route that reads it rather than guessing here.
+      // S1-10 and SN-1: the launch table decides the next screen, including
+      // screen N, and it is also what delivers a link tapped before signing
+      // in (S2-3). So this goes back to the one route that reads it.
       router.replace('/');
     } catch {
       // S1-8: one message for no connection, an Apple error or a server error.
