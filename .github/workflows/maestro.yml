@@ -75,19 +75,6 @@ jobs:
             mv "$HOME/.maestro-unzip/maestro" "$HOME/.maestro"
             date -u +"%T Maestro ready"
           ' > "$BG/maestro.log" 2>&1 < /dev/null; echo $? > "$BG/maestro.exit"; } > /dev/null 2>&1 &
-          # Maestro's iOS driver (an XCTest runner) takes over a minute to
-          # start on a fresh simulator. Start it as soon as both are ready;
-          # with --no-reinstall-driver Maestro leaves it running when the
-          # command exits, and the flows step reuses it.
-          { nohup bash -c '
-            set -euo pipefail
-            until [ -f "$BG/simulator.exit" ] && [ -f "$BG/maestro.exit" ]; do sleep 1; done
-            [ "$(cat "$BG/simulator.exit")" = 0 ] && [ "$(cat "$BG/maestro.exit")" = 0 ]
-            date -u +"%T start the Maestro driver"
-            MAESTRO_DRIVER_STARTUP_TIMEOUT=180000 "$HOME/.maestro/bin/maestro" \
-              --device "$(cat "$BG/udid")" hierarchy --no-reinstall-driver > /dev/null
-            date -u +"%T driver running"
-          ' > "$BG/driver.log" 2>&1 < /dev/null; echo $? > "$BG/driver.exit"; } > /dev/null 2>&1 &
 
       - uses: actions/setup-node@v4
         with:
@@ -213,9 +200,9 @@ jobs:
 
       # Wait for the background simulator boot and Maestro download started
       # at the top of the job, then install the app with its fresh bundle.
-      - name: Wait for the simulator and the Maestro driver, then install the app
+      - name: Wait for the simulator and Maestro, then install the app
         run: |
-          for job in simulator maestro driver; do
+          for job in simulator maestro; do
             until [ -f "$BG/$job.exit" ]; do sleep 1; done
             echo "::group::$job (background) log"; cat "$BG/$job.log"; echo "::endgroup::"
             if [ "$(cat "$BG/$job.exit")" != 0 ]; then echo "::error::$job failed in the background"; exit 1; fi
@@ -280,7 +267,7 @@ jobs:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "180000"
         run: |
           maestro --version
-          maestro --device "$UDID" test .maestro --no-reinstall-driver \
+          maestro --device "$UDID" test .maestro \
             -e APP_ID="$APP_ID" \
             --test-output-dir maestro-output \
             --format junit --output maestro-output/report.xml
