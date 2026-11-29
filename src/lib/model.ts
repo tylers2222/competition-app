@@ -43,6 +43,13 @@ export type PendingJoin = {
   openingId: string;
   crewId: string;
   crewName: string;
+  /**
+   * S6-5: screen 6 says "Ask {first name} for a new link" when the invite
+   * stopped working, and by then the card it came from is gone. The name is
+   * on screen 2's card, so it travels with the choice rather than being
+   * fetched back from an invite the person can no longer read.
+   */
+  inviterFirstName: string | null;
   /** The question they left, so a relaunch returns to it (X-5). */
   step: QuestionStep;
 };

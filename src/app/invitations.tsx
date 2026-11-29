@@ -78,6 +78,7 @@ export default function Invitations() {
             openingId: card.openingId,
             crewId: card.crewId,
             crewName: card.crewName ?? '',
+            inviterFirstName: card.inviterFirstName,
             step: 'birth-year',
           });
           await refresh();
@@ -150,6 +151,7 @@ export default function Invitations() {
           const crewFaces = (faces[card.crewId] ?? []).slice(0, MAX_FACES).map(face => ({
             userId: face.userId,
             firstName: face.firstName,
+            lastInitial: face.lastInitial,
             photoUrl: face.photoPath ? photoUrls[face.photoPath] : null,
           }));
 

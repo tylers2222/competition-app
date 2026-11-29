@@ -67,7 +67,7 @@ export default function GoalQuestion() {
       const message =
         result.status === 'crew_full'
           ? crewFullMessage(pending.crewName)
-          : deadInviteMessage(null);
+          : deadInviteMessage(pending.inviterFirstName);
 
       clearPendingJoin();
       clearAnswers();

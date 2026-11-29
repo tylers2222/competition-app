@@ -102,13 +102,21 @@ function decodeAnswers(value: Json): DraftAnswers | null {
 function decodePendingJoin(value: Json): PendingJoin | null {
   if (!isJsonObject(value)) return null;
 
-  const { openingId, crewId, crewName, step } = value;
+  const { openingId, crewId, crewName, inviterFirstName, step } = value;
 
   const knownStep = QUESTION_STEPS.find(candidate => candidate === step);
 
   if (!isText(openingId) || !isText(crewId) || !isText(crewName) || !knownStep) return null;
 
-  return { openingId, crewId, crewName, step: knownStep };
+  return {
+    openingId,
+    crewId,
+    crewName,
+    // A join written by an older build has no name, and the message has a
+    // sentence for that case.
+    inviterFirstName: isText(inviterFirstName) ? inviterFirstName : null,
+    step: knownStep,
+  };
 }
 
 function remove(key: string): void {

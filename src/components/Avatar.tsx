@@ -68,7 +68,12 @@ export function FaceRow({
   faces,
   size = 34,
 }: {
-  faces: { userId: string; firstName: string | null; photoUrl?: string | null }[];
+  faces: {
+    userId: string;
+    firstName: string | null;
+    lastInitial: string | null;
+    photoUrl?: string | null;
+  }[];
   size?: number;
 }) {
   return (
@@ -84,6 +89,7 @@ export function FaceRow({
           <View style={stackStyles.ring}>
             <Avatar
               firstName={face.firstName}
+              lastInitial={face.lastInitial}
               photoUrl={face.photoUrl}
               size={size}
             />
