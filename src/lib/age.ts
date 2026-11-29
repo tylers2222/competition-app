@@ -23,6 +23,7 @@ export type BirthYearRange = { min: number; max: number };
  */
 export function birthYearRange(now: Date = new Date()): BirthYearRange {
   const thisYear = now.getFullYear();
+
   return { min: thisYear - MAX_AGE, max: thisYear - MIN_AGE };
 }
 
@@ -34,6 +35,7 @@ export function defaultBirthYear(now: Date = new Date()): number {
 /** Oldest first, as the wheel is drawn. */
 export function birthYears(now: Date = new Date()): number[] {
   const { min, max } = birthYearRange(now);
+
   return Array.from({ length: max - min + 1 }, (_, index) => min + index);
 }
 
@@ -45,14 +47,18 @@ export type BirthYearProblem = 'not-a-year' | 'too-young' | 'too-old';
  * of refusing silently.
  */
 export function validateBirthYear(
-  year: unknown,
+  year: number,
   now: Date = new Date(),
 ): { ok: true; year: number } | { ok: false; problem: BirthYearProblem } {
-  if (typeof year !== 'number' || !Number.isInteger(year) || !Number.isFinite(year)) {
+  if (!Number.isInteger(year)) {
     return { ok: false, problem: 'not-a-year' };
   }
+
   const { min, max } = birthYearRange(now);
+
   if (year > max) return { ok: false, problem: 'too-young' };
+
   if (year < min) return { ok: false, problem: 'too-old' };
+
   return { ok: true, year };
 }

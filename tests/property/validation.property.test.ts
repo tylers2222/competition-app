@@ -6,7 +6,9 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { MAX_AGE, MIN_AGE, birthYearRange, birthYears, defaultBirthYear, validateBirthYear } from '../src/lib/age';
+import { MAX_AGE, MIN_AGE, birthYearRange, birthYears, defaultBirthYear, validateBirthYear } from '../../src/lib/age';
+import type { BirthYearProblem } from '../../src/lib/age';
+import type { WeightProblem } from '../../src/lib/weight';
 import {
   DEFAULT_KG,
   MAX_KG,
@@ -16,14 +18,21 @@ import {
   fromDisplayValue,
   kgToLb,
   validateWeightKg,
-} from '../src/lib/weight';
+} from '../../src/lib/weight';
+
+/** Every number, including NaN, the infinities, -0 and fractions. */
+const anyNumber = fc.oneof(fc.double(), fc.integer(), fc.constantFrom(1900, 2099, 0, -1));
+
+const YEAR_PROBLEMS: readonly BirthYearProblem[] = ['not-a-year', 'too-young', 'too-old'];
+
+const WEIGHT_PROBLEMS: readonly WeightProblem[] = ['not-a-number', 'below-min', 'above-max'];
 
 describe('birth year', () => {
   it('every value is accepted or given one reason', () => {
     fc.assert(
-      fc.property(fc.anything(), value => {
+      fc.property(anyNumber, value => {
         const result = validateBirthYear(value);
-        expect(result.ok === true || typeof result.problem === 'string').toBe(true);
+        expect(result.ok || YEAR_PROBLEMS.includes(result.problem)).toBe(true);
       }),
       { numRuns: 2000 },
     );
@@ -68,6 +77,7 @@ describe('birth year', () => {
         expect(years[0]).toBe(min);
         expect(years[years.length - 1]).toBe(max);
         expect(years).toHaveLength(MAX_AGE - MIN_AGE + 1);
+
         for (const listed of years) expect(validateBirthYear(listed, now).ok).toBe(true);
 
         expect(years).toContain(defaultBirthYear(now));
@@ -80,9 +90,9 @@ describe('birth year', () => {
 describe('weight', () => {
   it('every value is accepted or given one reason', () => {
     fc.assert(
-      fc.property(fc.anything(), value => {
+      fc.property(anyNumber, value => {
         const result = validateWeightKg(value);
-        expect(result.ok === true || typeof result.problem === 'string').toBe(true);
+        expect(result.ok || WEIGHT_PROBLEMS.includes(result.problem)).toBe(true);
       }),
       { numRuns: 2000 },
     );
@@ -114,6 +124,7 @@ describe('weight', () => {
     fc.assert(
       fc.property(kilos, kg => {
         let current = kg;
+
         // Five times each way, as the criterion says.
         for (let round = 0; round < 5; round++) {
           const shownInPounds = displayValue(current, 'lb');
@@ -123,6 +134,7 @@ describe('weight', () => {
           // Switching does not write, so the stored value is untouched.
           current = fromDisplayValue(shownInKilos, 'kg');
         }
+
         expect(current).toBeCloseTo(kg, 5);
       }),
       { numRuns: 2000 },

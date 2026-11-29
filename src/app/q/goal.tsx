@@ -41,11 +41,13 @@ export default function GoalQuestion() {
       // Nothing to join, or an answer went missing. Back through the launch
       // table, which is the one place that knows where this person belongs.
       router.replace('/');
+
       return;
     }
 
     setBusy(true);
     setError(null);
+
     try {
       const result = await backend.joinCrew(pending.openingId, answers);
 
@@ -55,6 +57,7 @@ export default function GoalQuestion() {
         clearAnswers();
         await refresh();
         router.replace('/');
+
         return;
       }
 

@@ -36,6 +36,7 @@ export default function Health() {
   const onContinue = useCallback(async () => {
     setBusy(true);
     setError(null);
+
     try {
       // S7-2 and S7-6. requestHealthAccess returns without a sheet when the
       // phone cannot use Health, and S7-4 means it never reports a refusal,

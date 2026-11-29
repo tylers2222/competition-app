@@ -48,16 +48,19 @@ export async function makeAccount(firstName = 'Test', lastName = 'Person'): Prom
     password: PASSWORD,
     email_confirm: true,
   });
+
   if (createError) throw createError;
   const userId = created.user!.id;
 
   const client = createClient(url!, anonKey!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
   const { error: signInError } = await client.auth.signInWithPassword({
     email,
     password: PASSWORD,
   });
+
   if (signInError) throw signInError;
 
   // The app writes the name straight after Apple returns it, so the test
@@ -66,6 +69,7 @@ export async function makeAccount(firstName = 'Test', lastName = 'Person'): Prom
     .from('users')
     .update({ first_name: firstName, last_name: lastName })
     .eq('id', userId);
+
   if (nameError) throw nameError;
 
   return { userId, email, client };
@@ -80,20 +84,24 @@ export async function makeCrew(
     .insert({ name: options.name ?? 'Northside' })
     .select('id')
     .single();
+
   if (crewError) throw crewError;
 
   if (options.ownerId) {
     const { error } = await admin
       .from('crew_members')
       .insert({ crew_id: crew.id, user_id: options.ownerId, role: 'owner' });
+
     if (error) throw error;
   }
 
   const starts = new Date(Date.now() + 86_400_000).toISOString();
   const ends = new Date(Date.now() + 14 * 86_400_000).toISOString();
+
   const { error: gameError } = await admin
     .from('games')
     .insert({ crew_id: crew.id, starts_at: starts, ends_at: ends });
+
   if (gameError) throw gameError;
 
   const { data: invite, error: inviteError } = await admin
@@ -106,6 +114,7 @@ export async function makeCrew(
     })
     .select('id, code')
     .single();
+
   if (inviteError) throw inviteError;
 
   return { crewId: crew.id, code: invite.code, inviteId: invite.id };
@@ -121,7 +130,11 @@ export const ANSWERS = {
 /** Opens the invite on this account and returns the invitation's id. */
 export async function openInviteAs(account: TestAccount, code: string) {
   const { data, error } = await account.client.rpc('open_invite', { p_code: code });
+
   if (error) throw error;
+
+  // SAFETY: open_invite returns table (status text, opening_id uuid, crew_id uuid, ...),
+  // always one row, and the callers open codes they just made.
   return (data as { status: string; opening_id: string; crew_id: string }[])[0]!;
 }
 
@@ -136,12 +149,16 @@ export async function sql<T extends Record<string, unknown>>(
   values: unknown[] = [],
 ): Promise<T[]> {
   const connectionString = process.env.SUPABASE_DB_URL;
+
   if (!connectionString) throw new Error('Set SUPABASE_DB_URL from `supabase status -o env`.');
 
   const client = new PgClient({ connectionString });
   await client.connect();
+
   try {
     const result = await client.query(text, values);
+
+    // SAFETY: the caller names the columns of the query it wrote; pg returns those rows.
     return result.rows as T[];
   } finally {
     await client.end();
@@ -156,6 +173,8 @@ export async function logRowsFor(table: string, rowId: string) {
     .eq('table_name', table)
     .eq('row_id', rowId)
     .order('id');
+
   if (error) throw error;
+
   return data ?? [];
 }

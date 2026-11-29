@@ -67,6 +67,7 @@ export function Ruler({ value, min, max, unit, onChange }: Props) {
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const offset = event.nativeEvent.contentOffset.x;
       const next = clamp(firstUnit + offset / UNIT_PX);
+
       if (next === lastValue.current) return;
       lastValue.current = next;
 
@@ -74,10 +75,12 @@ export function Ruler({ value, min, max, unit, onChange }: Props) {
       // more often than the Taptic Engine can answer, and the ticks turn to
       // mush. The ruler never depends on the haptic landing.
       const now = Date.now();
+
       if (now - lastHapticAt.current >= HAPTIC_INTERVAL_MS) {
         lastHapticAt.current = now;
         void Haptics.selectionAsync().catch(() => {});
       }
+
       onChange(next);
     },
     [clamp, firstUnit, onChange],
@@ -97,6 +100,7 @@ export function Ruler({ value, min, max, unit, onChange }: Props) {
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
       onAccessibilityAction={event => {
         if (event.nativeEvent.actionName === 'increment') nudge(1);
+
         if (event.nativeEvent.actionName === 'decrement') nudge(-1);
       }}
       style={styles.root}>

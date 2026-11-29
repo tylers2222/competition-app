@@ -14,6 +14,8 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import { createClient } from '@supabase/supabase-js';
 import { AppState, Platform } from 'react-native';
 
+import type { Database } from './database.types';
+import { parseCallStatus } from './errors';
 import type { CallStatus } from './errors';
 import type { ProfileAnswers } from './model';
 import { sessionStorage } from './store';
@@ -27,7 +29,7 @@ if (!supabaseUrl || !supabaseAnonKey) {
   );
 }
 
-const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
     storage: sessionStorage,
     autoRefreshToken: true,
@@ -86,6 +88,7 @@ export type Face = {
 };
 
 export type OpenInviteResult = InvitationCard & { status: CallStatus };
+
 export type JoinResult = { status: CallStatus; crewId: string | null };
 
 // ------------------------------------------------------------- sessions
@@ -94,11 +97,13 @@ export function onAuthChange(listener: (signedIn: boolean) => void): () => void 
   const { data } = supabase.auth.onAuthStateChange((_event, session) => {
     listener(Boolean(session));
   });
+
   return () => data.subscription.unsubscribe();
 }
 
 export async function getSignedInUserId(): Promise<string | null> {
   const { data } = await supabase.auth.getSession();
+
   return data.session?.user.id ?? null;
 }
 
@@ -113,6 +118,7 @@ export async function getSignedInUserId(): Promise<string | null> {
  */
 export async function signInWithApple(): Promise<{ cancelled: boolean }> {
   let credential: AppleAuthentication.AppleAuthenticationCredential;
+
   try {
     credential = await AppleAuthentication.signInAsync({
       requestedScopes: [
@@ -122,9 +128,10 @@ export async function signInWithApple(): Promise<{ cancelled: boolean }> {
     });
   } catch (error) {
     // S1-7: closing Apple's sheet returns to screen 1 with no message.
-    if ((error as { code?: string })?.code === 'ERR_REQUEST_CANCELED') {
+    if (error instanceof Error && 'code' in error && error.code === 'ERR_REQUEST_CANCELED') {
       return { cancelled: true };
     }
+
     throw error;
   }
 
@@ -134,17 +141,21 @@ export async function signInWithApple(): Promise<{ cancelled: boolean }> {
     provider: 'apple',
     token: credential.identityToken,
   });
+
   if (error) throw error;
 
-  const patch: Record<string, string> = {
+  const patch: AccountPatch = {
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
+
   // Only on the first sign-in is there a name to save; later sign-ins send
   // null, and overwriting a saved name with null would lose it.
   if (credential.fullName?.givenName) patch.first_name = credential.fullName.givenName;
+
   if (credential.fullName?.familyName) patch.last_name = credential.fullName.familyName;
 
   await updateOwnRow(patch);
+
   return { cancelled: false };
 }
 
@@ -161,10 +172,12 @@ export async function isAppleCredentialRevoked(): Promise<boolean> {
   if (Platform.OS !== 'ios') return false;
   const { data } = await supabase.auth.getUser();
   const appleSubject = data.user?.identities?.find(i => i.provider === 'apple')?.id;
+
   if (!appleSubject) return false;
 
   try {
     const state = await AppleAuthentication.getCredentialStateAsync(appleSubject);
+
     return state === AppleAuthentication.AppleAuthenticationCredentialState.REVOKED;
   } catch {
     return false;
@@ -182,16 +195,18 @@ export async function loadAccount(): Promise<Account | null> {
     .from('users')
     .select('id, first_name, last_name, photo_path, photo_step_done_at, healthkit_connected_at')
     .maybeSingle();
+
   if (error) throw error;
+
   if (!data) return null;
 
   return {
-    userId: data.id as string,
-    firstName: data.first_name as string | null,
-    lastName: data.last_name as string | null,
-    photoPath: data.photo_path as string | null,
-    photoStepDoneAt: data.photo_step_done_at as string | null,
-    healthkitConnectedAt: data.healthkit_connected_at as string | null,
+    userId: data.id,
+    firstName: data.first_name,
+    lastName: data.last_name,
+    photoPath: data.photo_path,
+    photoStepDoneAt: data.photo_step_done_at,
+    healthkitConnectedAt: data.healthkit_connected_at,
   };
 }
 
@@ -205,7 +220,9 @@ export async function hasCompleteProfile(): Promise<boolean> {
     .from('user_profiles')
     .select('birth_year, sex, weight_kg, goal')
     .maybeSingle();
+
   if (error) throw error;
+
   if (!data) return false;
 
   // Whether the four answers are there is all the app asks. It never shows
@@ -224,10 +241,14 @@ export async function hasCompleteProfile(): Promise<boolean> {
  * columns of your own row and nothing else, so this cannot reach another
  * account or another column (SPEC 7.2).
  */
-async function updateOwnRow(patch: Record<string, string | null>): Promise<void> {
+type AccountPatch = Database['public']['Tables']['users']['Update'];
+
+async function updateOwnRow(patch: AccountPatch): Promise<void> {
   const userId = await getSignedInUserId();
+
   if (!userId) throw new Error('not signed in');
   const { error } = await supabase.from('users').update(patch).eq('id', userId);
+
   if (error) throw error;
 }
 
@@ -238,9 +259,10 @@ export async function saveName(firstName: string): Promise<void> {
 
 /** SP-6 and SP-7: the photo step is done, with a photo or without one. */
 export async function finishPhotoStep(photoPath: string | null): Promise<void> {
-  const patch: Record<string, string | null> = {
+  const patch: AccountPatch = {
     photo_step_done_at: new Date().toISOString(),
   };
+
   if (photoPath) patch.photo_path = photoPath;
   await updateOwnRow(patch);
 }
@@ -255,15 +277,21 @@ export async function markHealthAsked(): Promise<void> {
 
 // ---------------------------------------------------------- invitations
 
-function toCard(row: Record<string, unknown>): InvitationCard {
+/** The card columns, as open_invite and my_invitations both return them. */
+type CardRow = Pick<
+  Database['public']['Functions']['open_invite']['Returns'][number],
+  'opening_id' | 'crew_id' | 'crew_name' | 'inviter_first_name' | 'member_count' | 'game_starts_at' | 'game_ends_at'
+>;
+
+function toCard(row: CardRow): InvitationCard {
   return {
-    openingId: row.opening_id as string,
-    crewId: row.crew_id as string,
-    crewName: (row.crew_name as string | null) ?? null,
-    inviterFirstName: (row.inviter_first_name as string | null) ?? null,
-    memberCount: (row.member_count as number | null) ?? null,
-    gameStartsAt: (row.game_starts_at as string | null) ?? null,
-    gameEndsAt: (row.game_ends_at as string | null) ?? null,
+    openingId: row.opening_id ?? '',
+    crewId: row.crew_id ?? '',
+    crewName: row.crew_name,
+    inviterFirstName: row.inviter_first_name,
+    memberCount: row.member_count,
+    gameStartsAt: row.game_starts_at,
+    gameEndsAt: row.game_ends_at,
   };
 }
 
@@ -275,10 +303,13 @@ function toCard(row: Record<string, unknown>): InvitationCard {
  */
 export async function openInvite(code: string): Promise<OpenInviteResult> {
   const { data, error } = await supabase.rpc('open_invite', { p_code: code });
+
   if (error) throw error;
-  const row = (data as Record<string, unknown>[] | null)?.[0];
+  const row = data?.[0];
+
   if (!row) return { ...emptyCard(), status: 'not_found' };
-  return { ...toCard(row), status: row.status as CallStatus };
+
+  return { ...toCard(row), status: parseCallStatus(row.status) };
 }
 
 function emptyCard(): InvitationCard {
@@ -296,13 +327,16 @@ function emptyCard(): InvitationCard {
 /** S2-1: the cards on screen 2, newest first. */
 export async function myInvitations(): Promise<InvitationCard[]> {
   const { data, error } = await supabase.rpc('my_invitations');
+
   if (error) throw error;
-  return ((data as Record<string, unknown>[] | null) ?? []).map(toCard);
+
+  return (data ?? []).map(toCard);
 }
 
 /** S2-6: Decline removes the card at once. */
 export async function declineInvitation(openingId: string): Promise<void> {
   const { error } = await supabase.rpc('decline_invitation', { p_opening_id: openingId });
+
   if (error) throw error;
 }
 
@@ -329,13 +363,13 @@ export async function joinCrew(
     p_weight_kg: answers?.weightKg ?? null,
     p_goal: answers?.goal ?? null,
   });
+
   if (error) throw error;
-  const row = (data as Record<string, unknown>[] | null)?.[0];
+  const row = data?.[0];
+
   if (!row) return { status: 'not_found', crewId: null };
-  return {
-    status: row.status as CallStatus,
-    crewId: (row.crew_id as string | null) ?? null,
-  };
+
+  return { status: parseCallStatus(row.status), crewId: row.crew_id };
 }
 
 // --------------------------------------------------------------- crews
@@ -343,13 +377,15 @@ export async function joinCrew(
 /** L-2: screen 8 opens on the crew joined last, so this is in that order. */
 export async function myCrews(): Promise<CrewSummary[]> {
   const { data, error } = await supabase.rpc('my_crews');
+
   if (error) throw error;
-  return ((data as Record<string, unknown>[] | null) ?? []).map(row => ({
-    crewId: row.crew_id as string,
-    crewName: row.crew_name as string,
-    joinedAt: row.joined_at as string,
-    gameStartsAt: (row.game_starts_at as string | null) ?? null,
-    gameEndsAt: (row.game_ends_at as string | null) ?? null,
+
+  return (data ?? []).map(row => ({
+    crewId: row.crew_id,
+    crewName: row.crew_name,
+    joinedAt: row.joined_at,
+    gameStartsAt: row.game_starts_at,
+    gameEndsAt: row.game_ends_at,
   }));
 }
 
@@ -360,12 +396,14 @@ export async function myCrews(): Promise<CrewSummary[]> {
  */
 export async function crewFaces(crewId: string): Promise<Face[]> {
   const { data, error } = await supabase.rpc('crew_faces', { p_crew_id: crewId });
+
   if (error) throw error;
-  return ((data as Record<string, unknown>[] | null) ?? []).map(row => ({
-    userId: row.user_id as string,
-    firstName: (row.first_name as string | null) ?? null,
-    lastInitial: (row.last_initial as string | null) ?? null,
-    photoPath: (row.photo_path as string | null) ?? null,
+
+  return (data ?? []).map(row => ({
+    userId: row.user_id,
+    firstName: row.first_name,
+    lastInitial: row.last_initial,
+    photoPath: row.photo_path,
   }));
 }
 
@@ -384,14 +422,18 @@ const SIGNED_URL_SECONDS = 60 * 60;
  */
 export async function savePhoto(bytes: Uint8Array): Promise<string> {
   const userId = await getSignedInUserId();
+
   if (!userId) throw new Error('not signed in');
 
   const path = `${userId}/selfie.jpg`;
+
   const { error } = await supabase.storage.from(SELFIE_BUCKET).upload(path, bytes, {
     contentType: 'image/jpeg',
     upsert: true,
   });
+
   if (error) throw error;
+
   return path;
 }
 
@@ -400,16 +442,20 @@ export async function signedPhotoUrls(
   paths: string[],
 ): Promise<Record<string, string>> {
   const wanted = [...new Set(paths.filter(Boolean))];
+
   if (wanted.length === 0) return {};
 
   const { data, error } = await supabase.storage
     .from(SELFIE_BUCKET)
     .createSignedUrls(wanted, SIGNED_URL_SECONDS);
+
   if (error) throw error;
 
   const urls: Record<string, string> = {};
+
   for (const entry of data ?? []) {
     if (entry.signedUrl && entry.path) urls[entry.path] = entry.signedUrl;
   }
+
   return urls;
 }

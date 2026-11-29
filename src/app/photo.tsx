@@ -32,13 +32,17 @@ export default function Photo() {
 
   const handlePick = useCallback(async (pick: () => Promise<PickOutcome>) => {
     setError(null);
+
     try {
       const outcome = await pick();
+
       if (outcome.kind === 'camera-denied') {
         // SP-3: nothing else changes, and "Choose a photo" still works.
         setError(MESSAGES.cameraOff);
+
         return;
       }
+
       if (outcome.kind === 'picked') setPreview(outcome.uri);
     } catch (caught) {
       setError(saveFailureMessage(failureKind(caught)));
@@ -50,6 +54,7 @@ export default function Photo() {
     async (localUri: string | null) => {
       setBusy(true);
       setError(null);
+
       try {
         const path = localUri ? await backend.savePhoto(await toSquareJpeg(localUri)) : null;
         await backend.finishPhotoStep(path);

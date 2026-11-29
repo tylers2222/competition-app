@@ -32,6 +32,7 @@ export const HEALTH_READ_TYPES = [
 /** S7-6: some phones cannot use Health at all, and then Continue just moves on. */
 export function isHealthAvailable(): boolean {
   if (Platform.OS !== 'ios') return false;
+
   try {
     return isHealthDataAvailable();
   } catch {
@@ -50,6 +51,7 @@ export function isHealthAvailable(): boolean {
  */
 export async function requestHealthAccess(): Promise<void> {
   if (!isHealthAvailable()) return;
+
   try {
     await requestAuthorization({ toRead: HEALTH_READ_TYPES });
   } catch {

@@ -39,12 +39,14 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     const userId = await backend.getSignedInUserId();
+
     if (!userId) {
       setSignedIn(false);
       setAccount(null);
       setCrews([]);
       setInvitations([]);
       setPendingJoinTick(tick => tick + 1);
+
       return;
     }
 
@@ -56,15 +58,18 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
       setAccount(null);
       setCrews([]);
       setInvitations([]);
+
       return;
     }
 
     setSignedIn(true);
+
     const [nextAccount, nextCrews, nextInvitations] = await Promise.all([
       backend.loadAccount(),
       backend.myCrews(),
       backend.myInvitations(),
     ]);
+
     setAccount(nextAccount);
     setCrews(nextCrews);
     setInvitations(nextInvitations);
@@ -87,6 +92,7 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
     };
 
     void load();
+
     const unsubscribe = backend.onAuthChange(() => {
       void load();
     });
@@ -128,6 +134,8 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
 
 export function useFirstRun(): State {
   const value = useContext(FirstRunContext);
+
   if (!value) throw new Error('useFirstRun must be used inside FirstRunProvider');
+
   return value;
 }

@@ -12,6 +12,24 @@ export type CallStatus =
   | 'already_member'
   | 'crew_full';
 
+const CALL_STATUSES: readonly CallStatus[] = [
+  'ok',
+  'not_found',
+  'expired',
+  'revoked',
+  'already_member',
+  'crew_full',
+];
+
+/**
+ * The database returns a status as text. A name this app does not know is
+ * read as "not found", which shows the plain "no crew" message rather than a
+ * wrong promise that the join worked.
+ */
+export function parseCallStatus(text: string): CallStatus {
+  return CALL_STATUSES.find(status => status === text) ?? 'not_found';
+}
+
 /** Why a call did not reach an answer. */
 export type FailureKind = 'offline' | 'other';
 
@@ -26,12 +44,14 @@ export const MESSAGES = {
 /** "This invite no longer works. Ask {first name} for a new link." */
 export function deadInviteMessage(inviterFirstName: string | null): string {
   const who = inviterFirstName?.trim() || 'them';
+
   return `This invite no longer works. Ask ${who} for a new link.`;
 }
 
 /** "{Crew} is full. A crew has at most 8 people." */
 export function crewFullMessage(crewName: string | null): string {
   const crew = crewName?.trim() || 'That crew';
+
   return `${crew} is full. A crew has at most 8 people.`;
 }
 
@@ -46,8 +66,9 @@ export function saveFailureMessage(kind: FailureKind): string {
  * fetch actually throws, and anything unrecognised is the generic case
  * rather than a wrong promise of a working connection.
  */
-export function failureKind(error: unknown): FailureKind {
-  const message = error instanceof Error ? error.message : String(error ?? '');
+export function failureKind(cause: unknown): FailureKind {
+  const message = cause instanceof Error ? cause.message : String(cause ?? '');
+
   return /network request failed|failed to fetch|network error|timeout/i.test(message)
     ? 'offline'
     : 'other';

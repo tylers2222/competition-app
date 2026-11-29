@@ -11,8 +11,8 @@ import {
   displayCode,
   isCompleteCode,
   normalizeCode,
-} from '../src/lib/invite-code';
-import { sql } from './helpers/stack';
+} from '../../src/lib/invite-code';
+import { sql } from '../integration/helpers/stack';
 
 /** SPEC screen 2b: capitals and digits, with the look-alikes removed. */
 const LOOKALIKES = ['0', 'O', '1', 'I', 'L'];
@@ -22,11 +22,13 @@ describe('the generator in the database', () => {
     const rows = await sql<{ code: string }>(
       'select public.generate_invite_code() as code from generate_series(1, 2000)',
     );
+
     expect(rows).toHaveLength(2000);
 
     for (const { code } of rows) {
       expect(code).toHaveLength(CODE_LENGTH);
       expect(code).toMatch(/^[A-HJKM-NP-Z2-9]{8}$/);
+
       for (const lookalike of LOOKALIKES) expect(code).not.toContain(lookalike);
     }
   });
@@ -40,6 +42,7 @@ describe('the generator in the database', () => {
       )
       select count(distinct code)::text as distinct_codes, count(*)::text as total from generated
     `);
+
     expect(rows[0]!.distinct_codes).toBe('10000');
     expect(rows[0]!.total).toBe('10000');
   });
@@ -60,6 +63,7 @@ describe('reading a code on the phone', () => {
       fc.property(fc.string(), raw => {
         const normalized = normalizeCode(raw);
         expect(normalized.length).toBeLessThanOrEqual(CODE_LENGTH);
+
         for (const character of normalized) expect(CODE_ALPHABET).toContain(character);
       }),
       { numRuns: 2000 },
@@ -99,6 +103,7 @@ describe('reading a code on the phone', () => {
     fc.assert(
       fc.property(fc.string({ minLength: 8 }), raw => {
         const normalized = normalizeCode(raw);
+
         if (!isCompleteCode(normalized)) return;
         const shown = displayCode(normalized);
         expect(shown).toHaveLength(9);

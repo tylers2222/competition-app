@@ -37,12 +37,14 @@ export default function Crew() {
     const load = async () => {
       try {
         const list = await backend.crewFaces(crew.crewId);
+
         if (cancelled) return;
         setFaces(list);
 
         const urls = await backend.signedPhotoUrls(
           list.map(face => face.photoPath).filter((path): path is string => Boolean(path)),
         );
+
         if (!cancelled) setPhotoUrls(urls);
       } catch {
         // X-8: a face with no photo is its initials, which is a complete
@@ -51,6 +53,7 @@ export default function Crew() {
     };
 
     void load();
+
     return () => {
       cancelled = true;
     };

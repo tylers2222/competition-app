@@ -36,6 +36,7 @@ describe('the write log', () => {
         )
       order by c.relname
     `);
+
     expect(missing.map(row => row.table_name)).toEqual([]);
   });
 
@@ -47,6 +48,7 @@ describe('the write log', () => {
       where t.tgrelid = 'public.write_log'::regclass
         and p.proname = 'log_write'
     `);
+
     expect(onLog[0]!.count).toBe('0');
   });
 
@@ -67,7 +69,7 @@ describe('the write log', () => {
     expect(last.actor).toBe(person.userId);
     expect(last.row_before).not.toBeNull();
     expect(last.row_after).not.toBeNull();
-    expect((last.row_after as Record<string, unknown>).healthkit_connected_at).not.toBeNull();
+    expect(last.row_after.healthkit_connected_at).not.toBeNull();
   });
 
   it('AU-2: a join logs the membership and the invitation, one row each', async () => {
@@ -130,6 +132,7 @@ describe('the write log', () => {
       .from('write_log')
       .update({ actor: 'someone else' })
       .eq('id', logId);
+
     expect(updateError).not.toBeNull();
 
     const { error: deleteError } = await admin.from('write_log').delete().eq('id', logId);
@@ -146,6 +149,8 @@ async function adminLogCount(table: string): Promise<number | null> {
     .from('write_log')
     .select('id', { count: 'exact', head: true })
     .eq('table_name', table);
+
   if (error) throw error;
+
   return count;
 }

@@ -7,7 +7,9 @@
  */
 
 export type Sex = 'female' | 'male';
+
 export type Goal = 'cut' | 'bulk';
+
 export type WeightUnit = 'kg' | 'lb';
 
 /** The four answers screens 3 to 6 collect. */
@@ -22,6 +24,7 @@ export type ProfileAnswers = {
 export type DraftAnswers = Partial<ProfileAnswers>;
 
 export const QUESTION_STEPS = ['birth-year', 'sex', 'weight', 'goal'] as const;
+
 export type QuestionStep = (typeof QUESTION_STEPS)[number];
 
 /** X-2 / S3-1: the progress bar is "n of 4". */
@@ -78,6 +81,7 @@ export type Destination =
  */
 export function routeForLaunch(facts: LaunchFacts): Destination {
   if (!facts.signedIn) return { screen: 'sign-in' };
+
   if (!facts.hasName) return { screen: 'name' };
 
   // Chose Join, and the answers are not saved yet: the question they left.
@@ -89,7 +93,9 @@ export function routeForLaunch(facts: LaunchFacts): Destination {
 
   if (facts.inCrew) {
     if (!facts.photoStepDone) return { screen: 'photo' };
+
     if (!facts.healthAsked) return { screen: 'health' };
+
     // lastCrewId is set whenever inCrew is, but the fallback keeps the
     // function total rather than asserting.
     return facts.lastCrewId
@@ -129,10 +135,11 @@ export function isProfileComplete(
   answers: DraftAnswers | null | undefined,
 ): answers is ProfileAnswers {
   if (!answers) return false;
+
   return (
-    typeof answers.birthYear === 'number' &&
+    answers.birthYear !== undefined &&
     (answers.sex === 'female' || answers.sex === 'male') &&
-    typeof answers.weightKg === 'number' &&
+    answers.weightKg !== undefined &&
     (answers.goal === 'cut' || answers.goal === 'bulk')
   );
 }

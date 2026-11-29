@@ -12,6 +12,7 @@
  */
 import { SQLiteStorage } from 'expo-sqlite/kv-store';
 
+import { QUESTION_STEPS } from './model';
 import type { DraftAnswers, PendingJoin, QuestionStep, WeightUnit } from './model';
 
 const onboarding = new SQLiteStorage('first-run.db');
@@ -32,10 +33,15 @@ const KEY = {
  * alternative is a loading flash on every launch, and an onboarding gate that
  * flickers is the one place it is most obvious.
  */
-function readJson<T>(key: string): T | null {
+function readJson<T>(key: string, decode: (value: Json) => T | null): T | null {
   try {
     const raw = onboarding.getItemSync(key);
-    return raw ? (JSON.parse(raw) as T) : null;
+
+    if (!raw) return null;
+
+    const parsed: Json = JSON.parse(raw);
+
+    return decode(parsed);
   } catch {
     // A value this app cannot parse is a value from an older build. Treat it
     // as absent rather than letting it break the launch.
@@ -43,13 +49,66 @@ function readJson<T>(key: string): T | null {
   }
 }
 
-function writeJson(key: string, value: unknown): void {
+function writeJson(key: string, value: DraftAnswers | PendingJoin): void {
   try {
     onboarding.setItemSync(key, JSON.stringify(value));
   } catch {
     // Keeping an answer is best effort. Losing it costs one tap; throwing
     // here would lose the screen.
   }
+}
+
+// ------------------------------------------------------------ decoding
+
+/**
+ * A saved value may come from an older build, so it is decoded field by
+ * field on the way in. A field that does not fit is dropped, which the
+ * launch table then treats as "not answered yet".
+ */
+type Json = string | number | boolean | null | Json[] | JsonObject;
+
+type JsonObject = { [key: string]: Json };
+
+function isJsonObject(value: Json): value is JsonObject {
+  return value instanceof Object && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: Json | undefined): value is number {
+  return Number.isFinite(value);
+}
+
+function isText(value: Json | undefined): value is string {
+  return String(value) === value;
+}
+
+function decodeAnswers(value: Json): DraftAnswers | null {
+  if (!isJsonObject(value)) return null;
+
+  const answers: DraftAnswers = {};
+
+  const { birthYear, sex, weightKg, goal } = value;
+
+  if (isFiniteNumber(birthYear)) answers.birthYear = birthYear;
+
+  if (sex === 'female' || sex === 'male') answers.sex = sex;
+
+  if (isFiniteNumber(weightKg)) answers.weightKg = weightKg;
+
+  if (goal === 'cut' || goal === 'bulk') answers.goal = goal;
+
+  return answers;
+}
+
+function decodePendingJoin(value: Json): PendingJoin | null {
+  if (!isJsonObject(value)) return null;
+
+  const { openingId, crewId, crewName, step } = value;
+
+  const knownStep = QUESTION_STEPS.find(candidate => candidate === step);
+
+  if (!isText(openingId) || !isText(crewId) || !isText(crewName) || !knownStep) return null;
+
+  return { openingId, crewId, crewName, step: knownStep };
 }
 
 function remove(key: string): void {
@@ -61,7 +120,7 @@ function remove(key: string): void {
 }
 
 export function readAnswers(): DraftAnswers {
-  return readJson<DraftAnswers>(KEY.answers) ?? {};
+  return readJson(KEY.answers, decodeAnswers) ?? {};
 }
 
 export function writeAnswers(answers: DraftAnswers): void {
@@ -71,6 +130,7 @@ export function writeAnswers(answers: DraftAnswers): void {
 export function patchAnswers(patch: DraftAnswers): DraftAnswers {
   const next = { ...readAnswers(), ...patch };
   writeAnswers(next);
+
   return next;
 }
 
@@ -81,6 +141,7 @@ export function clearAnswers(): void {
 /** S5-4: the chosen unit is kept on the phone to show weights later. */
 export function readUnit(): WeightUnit | null {
   const raw = onboarding.getItemSync(KEY.unit);
+
   return raw === 'kg' || raw === 'lb' ? raw : null;
 }
 
@@ -93,7 +154,7 @@ export function writeUnit(unit: WeightUnit): void {
 }
 
 export function readPendingJoin(): PendingJoin | null {
-  return readJson<PendingJoin>(KEY.pendingJoin);
+  return readJson(KEY.pendingJoin, decodePendingJoin);
 }
 
 /**
@@ -115,6 +176,7 @@ export function clearPendingJoin(): void {
  */
 export function rememberStep(step: QuestionStep): void {
   const pending = readPendingJoin();
+
   if (pending) writePendingJoin({ ...pending, step });
 }
 

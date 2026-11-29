@@ -23,10 +23,12 @@ describe('two writes at once', () => {
       person.client.rpc('join_crew', { p_opening_id: opening.opening_id, ...ANSWERS }),
     ]);
 
+    // SAFETY: join_crew returns table (status text, crew_id uuid).
     const statuses = both
       .map(result => (result.data as { status: string }[] | null)?.[0]?.status)
       .filter(Boolean)
       .sort();
+
     // One wins. The other either loses the race or is told it is already a
     // member; both are correct, and neither may produce a second row.
     expect(statuses).toContain('ok');
@@ -36,12 +38,14 @@ describe('two writes at once', () => {
       .select('id')
       .eq('crew_id', crewId)
       .eq('user_id', person.userId);
+
     expect(members).toHaveLength(1);
 
     const { data: profiles } = await admin
       .from('user_profiles')
       .select('id')
       .eq('user_id', person.userId);
+
     expect(profiles).toHaveLength(1);
   });
 
@@ -65,15 +69,18 @@ describe('two writes at once', () => {
       second.client.rpc('join_crew', { p_opening_id: secondOpening.opening_id, ...ANSWERS }),
     ]);
 
+    // SAFETY: join_crew returns table (status text, crew_id uuid).
     const statuses = results
       .map(result => (result.data as { status: string }[] | null)?.[0]?.status)
       .sort();
+
     expect(statuses).toEqual(['crew_full', 'ok']);
 
     const { data: members } = await admin
       .from('crew_members')
       .select('id')
       .eq('crew_id', crewId);
+
     expect(members).toHaveLength(8);
   });
 });

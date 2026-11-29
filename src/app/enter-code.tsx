@@ -35,6 +35,7 @@ export default function EnterCode() {
   const onFind = useCallback(async () => {
     setBusy(true);
     setError(null);
+
     try {
       const result = await backend.openInvite(code);
 
@@ -42,13 +43,17 @@ export default function EnterCode() {
         // S2b-4: the invitation is on the account, and screen 2 shows it first.
         await refresh();
         router.replace('/invitations');
+
         return;
       }
+
       if (result.status === 'already_member') {
         // S2-8: a crew they are already in opens screen 8 for that crew.
         router.replace(`/crew?crewId=${encodeURIComponent(result.crewId)}`);
+
         return;
       }
+
       // S2b-5 and S2b-6: the message shows under the field and the code
       // stays so it can be edited.
       setError(codeStatusMessage(result.status, result.inviterFirstName, result.crewName));

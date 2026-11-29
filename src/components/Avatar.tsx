@@ -19,6 +19,7 @@ type Props = {
  */
 export function Avatar({ firstName, lastInitial, photoUrl, size, ring }: Props) {
   const initials = initialsOf(firstName, lastInitial);
+
   const circle = {
     width: size,
     height: size,

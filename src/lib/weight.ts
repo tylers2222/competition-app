@@ -66,14 +66,18 @@ export type WeightProblem = 'not-a-number' | 'below-min' | 'above-max';
  * Every value is either accepted or given one reason.
  */
 export function validateWeightKg(
-  kg: unknown,
+  kg: number,
 ): { ok: true; kg: number } | { ok: false; problem: WeightProblem } {
-  if (typeof kg !== 'number' || !Number.isFinite(kg)) {
+  if (!Number.isFinite(kg)) {
     return { ok: false, problem: 'not-a-number' };
   }
+
   const tenths = toTenths(kg);
+
   if (tenths < MIN_KG) return { ok: false, problem: 'below-min' };
+
   if (tenths > MAX_KG) return { ok: false, problem: 'above-max' };
+
   return { ok: true, kg: tenths };
 }
 

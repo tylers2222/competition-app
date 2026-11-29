@@ -14,10 +14,12 @@ describe('one account cannot reach another', () => {
     const { code } = await makeCrew({ ownerId: owner.userId });
 
     const opening = await openInviteAs(other, code);
+
     const { error: joinError } = await other.client.rpc('join_crew', {
       p_opening_id: opening.opening_id,
       ...ANSWERS,
     });
+
     expect(joinError).toBeNull();
 
     // They are now in the same crew, which is the case the rule has to
@@ -25,12 +27,14 @@ describe('one account cannot reach another', () => {
     const { data: rows } = await other.client
       .from('users')
       .select('id, timezone, healthkit_connected_at');
+
     expect(rows?.map(row => row.id)).toEqual([other.userId]);
 
     const { data: profiles } = await other.client
       .from('user_profiles')
       .select('user_id, birth_year, sex, weight_kg, goal')
       .eq('user_id', owner.userId);
+
     expect(profiles).toEqual([]);
   });
 
@@ -46,9 +50,11 @@ describe('one account cannot reach another', () => {
 
   it('X-7: cannot write profile answers directly, even its own', async () => {
     const a = await makeAccount();
+
     const { error } = await a.client
       .from('user_profiles')
       .insert({ user_id: a.userId, birth_year: 1990, sex: 'male', weight_kg: 80, goal: 'cut' });
+
     expect(error).not.toBeNull();
   });
 
@@ -69,17 +75,20 @@ describe('one account cannot reach another', () => {
     const { error: joinError } = await a.client
       .from('crew_members')
       .insert({ crew_id: crewId, user_id: a.userId, role: 'member' });
+
     expect(joinError).not.toBeNull();
 
     const { error: ownerError } = await a.client
       .from('crew_members')
       .insert({ crew_id: crewId, user_id: a.userId, role: 'owner' });
+
     expect(ownerError).not.toBeNull();
 
     const { data: members } = await admin
       .from('crew_members')
       .select('id')
       .eq('crew_id', crewId);
+
     expect(members).toEqual([]);
   });
 
@@ -90,9 +99,11 @@ describe('one account cannot reach another', () => {
     expect(crewError).not.toBeNull();
 
     const { crewId } = await makeCrew();
+
     const { error: inviteError } = await a.client
       .from('crew_invites')
       .insert({ crew_id: crewId });
+
     expect(inviteError).not.toBeNull();
 
     const { error: gameError } = await a.client.from('games').insert({
@@ -100,6 +111,7 @@ describe('one account cannot reach another', () => {
       starts_at: new Date().toISOString(),
       ends_at: new Date(Date.now() + 86_400_000).toISOString(),
     });
+
     expect(gameError).not.toBeNull();
   });
 
@@ -115,6 +127,7 @@ describe('one account cannot reach another', () => {
       .from('crew_members')
       .select('id')
       .eq('crew_id', crewId);
+
     expect(members ?? []).toEqual([]);
 
     const { data: faces } = await stranger.client.rpc('crew_faces', { p_crew_id: crewId });
@@ -130,9 +143,12 @@ describe('one account cannot reach another', () => {
     await openInviteAs(invitee, code);
 
     const { data } = await invitee.client.rpc('crew_faces', { p_crew_id: crewId });
+
+    // SAFETY: crew_faces returns table (user_id, first_name, last_initial, photo_path, joined_at).
     const face = (data as { first_name: string; last_initial: string }[]).find(
       row => row.first_name === 'Tyler',
     );
+
     expect(face).toBeDefined();
     expect(face!.last_initial).toBe('S');
     expect(JSON.stringify(data)).not.toContain('Stewart');

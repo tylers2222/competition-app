@@ -34,6 +34,7 @@ export default function Weight() {
     // choice is remembered after that.
     () => readUnit() ?? defaultUnitForRegion(Localization.getLocales()[0]?.regionCode),
   );
+
   const [kg, setKg] = useState<number>(() => readAnswers().weightKg ?? DEFAULT_KG);
 
   const range = useMemo(() => rangeFor(unit), [unit]);

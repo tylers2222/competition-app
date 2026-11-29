@@ -31,8 +31,10 @@ export default function SignIn() {
   const onPress = useCallback(async () => {
     setBusy(true);
     setError(null);
+
     try {
       const { cancelled } = await backend.signInWithApple();
+
       // S1-7: closing Apple's sheet returns here with no message.
       if (cancelled) return;
 
@@ -41,8 +43,10 @@ export default function SignIn() {
       // S2-3: a link tapped before signing in is delivered now, so the
       // person lands on the invitation they came for.
       const pendingCode = readPendingInviteCode();
+
       if (pendingCode) {
         router.replace(`/join/${pendingCode}`);
+
         return;
       }
 

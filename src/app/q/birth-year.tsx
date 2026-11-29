@@ -10,7 +10,6 @@ import { Screen } from '@/components/Screen';
 import { birthYears, defaultBirthYear } from '@/lib/age';
 import { stepNumber } from '@/lib/model';
 import { patchAnswers, readAnswers, rememberStep } from '@/lib/store';
-import { space } from '@/theme/tokens';
 
 /**
  * Screen 3. One question, on iOS's own wheel.

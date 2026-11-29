@@ -6,8 +6,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { displayCode, isCompleteCode, normalizeCode } from '../src/lib/invite-code';
-import { admin, makeAccount } from './helpers/stack';
+import { displayCode, isCompleteCode, normalizeCode } from '../../src/lib/invite-code';
+import { admin, makeAccount } from '../integration/helpers/stack';
 
 /**
  * What `/join/{code}` hands the app. Expo Router gives a route parameter as
@@ -15,6 +15,7 @@ import { admin, makeAccount } from './helpers/stack';
  */
 function codeFromLink(parameter: string | string[] | undefined): string {
   const raw = Array.isArray(parameter) ? (parameter[0] ?? '') : (parameter ?? '');
+
   return normalizeCode(raw);
 }
 
@@ -43,7 +44,7 @@ describe('the invite link parser', () => {
         ),
         (value: string | string[] | undefined) => {
           const code = codeFromLink(value);
-          expect(typeof code).toBe('string');
+          expect(code).toEqual(expect.any(String));
           expect(code.length).toBeLessThanOrEqual(8);
           // Whatever came in, what comes out is a code or not a code, and
           // displaying it is safe either way.
@@ -58,6 +59,7 @@ describe('the invite link parser', () => {
     fc.assert(
       fc.property(fc.string({ unit: 'binary' }), raw => {
         const code = codeFromLink(raw);
+
         if (isCompleteCode(code)) expect(code).toMatch(/^[A-HJKM-NP-Z2-9]{8}$/);
       }),
       { numRuns: 3000 },
@@ -86,8 +88,10 @@ describe('the join functions with junk', () => {
 
     for (const code of junk) {
       const { data, error } = await person.client.rpc('open_invite', { p_code: code });
+
       // Either a clean refusal or a thrown error is fine. Joining is not.
       if (!error) {
+        // SAFETY: open_invite and join_crew both return table (status text, ...).
         const status = (data as { status: string }[] | null)?.[0]?.status;
         expect(status).not.toBe('ok');
       }
@@ -97,6 +101,7 @@ describe('the join functions with junk', () => {
       .from('invite_openings')
       .select('id')
       .eq('user_id', person.userId);
+
     expect(openings).toEqual([]);
   });
 
@@ -117,7 +122,9 @@ describe('the join functions with junk', () => {
         p_weight_kg: 82.4,
         p_goal: 'cut',
       });
+
       if (!error) {
+        // SAFETY: open_invite and join_crew both return table (status text, ...).
         const status = (data as { status: string }[] | null)?.[0]?.status;
         expect(status).toBe('not_found');
       }
@@ -127,6 +134,7 @@ describe('the join functions with junk', () => {
       .from('crew_members')
       .select('id')
       .eq('user_id', person.userId);
+
     expect(members).toEqual([]);
   });
 
@@ -146,9 +154,11 @@ describe('the join functions with junk', () => {
         p_opening_id: crypto.randomUUID(),
         ...answers,
       });
+
       // The constraints on the columns are what refuse these, which is the
       // point: the phone's validation is a courtesy, not the rule.
       if (!error) {
+        // SAFETY: open_invite and join_crew both return table (status text, ...).
         const status = (data as { status: string }[] | null)?.[0]?.status;
         expect(status).not.toBe('ok');
       }
@@ -158,6 +168,7 @@ describe('the join functions with junk', () => {
       .from('user_profiles')
       .select('id')
       .eq('user_id', person.userId);
+
     expect(profiles).toEqual([]);
   });
 });

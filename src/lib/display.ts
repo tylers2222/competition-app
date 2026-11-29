@@ -12,6 +12,7 @@ export function initialsOf(firstName: string | null, lastName?: string | null): 
   const last = (lastName ?? '').trim();
   const head = first ? [...first][0]! : '';
   const tail = last ? [...last][0]! : '';
+
   return (head + tail).toUpperCase();
 }
 
@@ -37,17 +38,21 @@ export function gameLine(
 
   const startsAt = new Date(game.startsAt);
   const endsAt = new Date(game.endsAt);
+
   if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) {
     return 'No game set yet.';
   }
 
   if (now < startsAt) {
     const when = formatDay(startsAt, style, timeZone);
+
     return style === 'short' ? `Starts ${when}.` : `Game starts ${when}.`;
   }
+
   if (now <= endsAt) {
     return `Game on. Ends ${formatDay(endsAt, style, timeZone)}.`;
   }
+
   // The game is over and no next one is set.
   return 'No game set yet.';
 }

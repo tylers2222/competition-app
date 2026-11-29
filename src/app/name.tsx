@@ -32,6 +32,7 @@ export default function Name() {
   const onContinue = useCallback(async () => {
     setBusy(true);
     setError(null);
+
     try {
       await backend.saveName(trimmed);
       await refresh();

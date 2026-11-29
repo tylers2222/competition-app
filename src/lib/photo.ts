@@ -20,6 +20,7 @@ export type PickOutcome =
 /** SP-2: the front camera, because this is a selfie. */
 export async function takeSelfie(): Promise<PickOutcome> {
   const permission = await ImagePicker.requestCameraPermissionsAsync();
+
   if (!permission.granted) return { kind: 'camera-denied' };
 
   const result = await ImagePicker.launchCameraAsync({
@@ -30,6 +31,7 @@ export async function takeSelfie(): Promise<PickOutcome> {
     quality: 1,
     exif: false,
   });
+
   return result.canceled ? { kind: 'cancelled' } : { kind: 'picked', uri: result.assets[0]!.uri };
 }
 
@@ -45,6 +47,7 @@ export async function chooseSelfie(): Promise<PickOutcome> {
     quality: 1,
     exif: false,
   });
+
   return result.canceled ? { kind: 'cancelled' } : { kind: 'picked', uri: result.assets[0]!.uri };
 }
 
@@ -85,7 +88,9 @@ export async function toSquareJpeg(uri: string): Promise<Uint8Array> {
     compress: JPEG_QUALITY,
     base64: true,
   });
+
   if (!saved.base64) throw new Error('the image could not be encoded');
+
   return decodeBase64(saved.base64);
 }
 
@@ -106,13 +111,16 @@ function decodeBase64(input: string): Uint8Array {
 
   for (const character of data) {
     const value = BASE64_ALPHABET.indexOf(character);
+
     if (value < 0) continue;
     buffer = (buffer << 6) | value;
     bitsInBuffer += 6;
+
     if (bitsInBuffer >= 8) {
       bitsInBuffer -= 8;
       bytes[byteIndex++] = (buffer >> bitsInBuffer) & 0xff;
     }
   }
+
   return bytes.subarray(0, byteIndex);
 }

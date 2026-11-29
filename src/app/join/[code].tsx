@@ -30,8 +30,10 @@ export default function Join() {
     handled.current = true;
 
     const normalized = normalizeCode(code ?? '');
+
     if (!normalized) {
       router.replace('/');
+
       return;
     }
 
@@ -40,6 +42,7 @@ export default function Join() {
     if (!signedIn) {
       writePendingInviteCode(normalized);
       router.replace('/sign-in');
+
       return;
     }
 
@@ -51,6 +54,7 @@ export default function Join() {
         if (result.status === 'already_member') {
           // S2-8 and L-3.
           router.replace(`/crew?crewId=${encodeURIComponent(result.crewId)}`);
+
           return;
         }
 
@@ -60,6 +64,7 @@ export default function Join() {
           // S2-2: screen 2, with that invitation first, which is the order
           // the database returns.
           router.replace('/invitations');
+
           return;
         }
 

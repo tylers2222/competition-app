@@ -36,6 +36,7 @@ export default function Invitations() {
         const perCrew = await Promise.all(
           invitations.map(async card => [card.crewId, await backend.crewFaces(card.crewId)] as const),
         );
+
         if (cancelled) return;
 
         const next = Object.fromEntries(perCrew);
@@ -44,7 +45,9 @@ export default function Invitations() {
         const paths = perCrew.flatMap(([, list]) =>
           list.map(face => face.photoPath).filter((path): path is string => Boolean(path)),
         );
+
         const urls = await backend.signedPhotoUrls(paths);
+
         if (!cancelled) setPhotoUrls(urls);
       } catch {
         // A face that will not load shows as initials (X-8), which is a
@@ -53,6 +56,7 @@ export default function Invitations() {
     };
 
     void loadFaces();
+
     return () => {
       cancelled = true;
     };
@@ -61,6 +65,7 @@ export default function Invitations() {
   const onJoin = useCallback(
     async (card: InvitationCard) => {
       setBusyId(card.openingId);
+
       try {
         const complete = await backend.hasCompleteProfile();
 
@@ -77,20 +82,26 @@ export default function Invitations() {
           });
           await refresh();
           router.push('/q/birth-year');
+
           return;
         }
 
         // S2-5: a complete profile joins at once.
         const result = await backend.joinCrew(card.openingId, null);
+
         if (result.status === 'crew_full') {
           Alert.alert(crewFullMessage(card.crewName));
+
           return;
         }
+
         if (result.status === 'expired' || result.status === 'revoked') {
           Alert.alert(deadInviteMessage(card.inviterFirstName));
           await refresh();
+
           return;
         }
+
         await refresh();
         router.replace('/');
       } catch (caught) {
@@ -105,10 +116,12 @@ export default function Invitations() {
   const onDecline = useCallback(
     async (card: InvitationCard) => {
       setBusyId(card.openingId);
+
       try {
         // S2-6: the card goes at once, without asking to confirm.
         await backend.declineInvitation(card.openingId);
         await refresh();
+
         // S2-6: when no cards are left, screen 2b shows. The launch table
         // already says that, so this goes back through it.
         if (invitations.length <= 1) router.replace('/');

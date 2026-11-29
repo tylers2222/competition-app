@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { ANSWERS, admin, makeAccount, makeCrew, openInviteAs } from './helpers/stack';
 
 const BUCKET = 'selfies';
+
 // A one-pixel JPEG is enough: these tests are about who may write, not
 // about what the bytes are.
 const JPEG = Uint8Array.from([
@@ -24,6 +25,7 @@ describe('the selfies bucket', () => {
         contentType: 'image/jpeg',
         upsert: true,
       });
+
     expect(error).toBeNull();
   });
 
@@ -34,6 +36,7 @@ describe('the selfies bucket', () => {
     const { error } = await a.client.storage
       .from(BUCKET)
       .upload(`${b.userId}/selfie.jpg`, JPEG, { contentType: 'image/jpeg', upsert: true });
+
     expect(error).not.toBeNull();
   });
 
@@ -43,6 +46,7 @@ describe('the selfies bucket', () => {
     const { error } = await a.client.storage
       .from(BUCKET)
       .upload('selfie.jpg', JPEG, { contentType: 'image/jpeg', upsert: true });
+
     expect(error).not.toBeNull();
   });
 
@@ -62,6 +66,7 @@ describe('the selfies bucket', () => {
     const { error } = await member.client.storage
       .from(BUCKET)
       .upload(`${owner.userId}/selfie.jpg`, JPEG, { contentType: 'image/jpeg', upsert: true });
+
     expect(error).not.toBeNull();
   });
 
