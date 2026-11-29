@@ -1,0 +1,115 @@
+import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
+
+import { BUTTON_HEIGHT, MIN_TAP, color, radius, space, text } from '@/theme/tokens';
+
+type PrimaryProps = {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  /** X-6: while the app waits for the server the button spins and cannot be tapped. */
+  busy?: boolean;
+};
+
+/**
+ * The frame's yellow capsule.
+ *
+ * Drawn here rather than with @expo/ui's Button. Expo UI can make a capsule
+ * (`buttonStyle('borderedProminent')` with `buttonBorderShape('capsule')`),
+ * but it renders Apple's own metrics and picks its own label colour from the
+ * tint, and the frame fixes a 52 pt full-width capsule in one exact yellow
+ * with a black label. X-2 makes that yellow load-bearing, so the exact
+ * control wins over the native one. See eng-notes.md.
+ */
+export function PrimaryButton({ label, onPress, disabled, busy }: PrimaryProps) {
+  const inactive = disabled || busy;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: Boolean(inactive), busy: Boolean(busy) }}
+      disabled={inactive}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.primary,
+        inactive && styles.primaryInactive,
+        pressed && !inactive && styles.pressed,
+      ]}>
+      {busy ? (
+        <ActivityIndicator color={color.onTint} />
+      ) : (
+        <Text style={styles.primaryLabel}>{label}</Text>
+      )}
+    </Pressable>
+  );
+}
+
+type TextProps = {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  tone?: 'tint' | 'muted';
+};
+
+/** The frame's "Decline", "Enter a code", "Choose a photo", "Not now". */
+export function TextButton({ label, onPress, disabled, tone = 'tint' }: TextProps) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: Boolean(disabled) }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.text, pressed && styles.pressed]}>
+      <Text
+        style={[
+          styles.textLabel,
+          tone === 'muted' && styles.textLabelMuted,
+          disabled && styles.textLabelDisabled,
+        ]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  primary: {
+    height: BUTTON_HEIGHT,
+    borderRadius: radius.capsule,
+    backgroundColor: color.tint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryInactive: {
+    // Dimmed rather than greyed, so the button stays recognisably the one
+    // yellow control on the screen while it is not yet usable.
+    opacity: 0.35,
+  },
+  primaryLabel: {
+    color: color.onTint,
+    fontSize: text.body,
+    fontWeight: '600',
+  },
+  pressed: {
+    opacity: 0.7,
+  },
+  text: {
+    minHeight: MIN_TAP,
+    paddingHorizontal: space.x4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textLabel: {
+    color: color.tint,
+    fontSize: text.body,
+    fontWeight: '600',
+  },
+  textLabelMuted: {
+    color: color.label2,
+    fontWeight: '400',
+  },
+  textLabelDisabled: {
+    opacity: 0.4,
+  },
+});

@@ -1,0 +1,193 @@
+import { useCallback, useMemo, useRef } from 'react';
+import {
+  FlatList,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import * as Haptics from 'expo-haptics';
+
+import { color, radius, space, text } from '@/theme/tokens';
+
+/** One whole unit of the scale. */
+const UNIT_PX = 100;
+const TICKS_PER_UNIT = 10;
+const TICK_PX = UNIT_PX / TICKS_PER_UNIT;
+const STEP = 0.1;
+
+/** Android's haptic waveforms run 43 to 60 ms, so ticks closer than this merge. */
+const HAPTIC_INTERVAL_MS = 55;
+
+type Props = {
+  /** The value in the unit on screen. */
+  value: number;
+  min: number;
+  max: number;
+  unit: string;
+  onChange: (value: number) => void;
+};
+
+/**
+ * The weight ruler. Design round 4 left this as a custom control, because
+ * neither Expo UI nor React Native ships a ruler (see eng-notes.md).
+ *
+ * It is a horizontal list that snaps every 0.1, with a fixed pointer in the
+ * middle, so the value is whatever is under the pointer. Built on a list
+ * rather than a plain scroll view because the kilogram scale is 2,200 steps
+ * wide and drawing every tick at once would put thousands of views on the
+ * screen; the list keeps only the visible units mounted.
+ *
+ * X-9: VoiceOver reads it as an adjustable control and a swipe up or down
+ * moves it one step and reads the new value out.
+ */
+export function Ruler({ value, min, max, unit, onChange }: Props) {
+  const { width } = useWindowDimensions();
+  const sidePadding = width / 2;
+
+  const firstUnit = Math.floor(min);
+  const lastUnit = Math.ceil(max);
+
+  const units = useMemo(
+    () => Array.from({ length: lastUnit - firstUnit + 1 }, (_, index) => firstUnit + index),
+    [firstUnit, lastUnit],
+  );
+
+  const lastHapticAt = useRef(0);
+  const lastValue = useRef(value);
+
+  const clamp = useCallback(
+    (next: number) => Math.min(max, Math.max(min, Math.round(next * 10) / 10)),
+    [min, max],
+  );
+
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const offset = event.nativeEvent.contentOffset.x;
+      const next = clamp(firstUnit + offset / UNIT_PX);
+      if (next === lastValue.current) return;
+      lastValue.current = next;
+
+      // Fire on a change of value, never on movement: a drag reports far
+      // more often than the Taptic Engine can answer, and the ticks turn to
+      // mush. The ruler never depends on the haptic landing.
+      const now = Date.now();
+      if (now - lastHapticAt.current >= HAPTIC_INTERVAL_MS) {
+        lastHapticAt.current = now;
+        void Haptics.selectionAsync().catch(() => {});
+      }
+      onChange(next);
+    },
+    [clamp, firstUnit, onChange],
+  );
+
+  const nudge = useCallback(
+    (direction: 1 | -1) => onChange(clamp(value + direction * STEP)),
+    [clamp, onChange, value],
+  );
+
+  return (
+    <View
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel="Weight"
+      accessibilityValue={{ text: `${value.toFixed(1)} ${unit}` }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={event => {
+        if (event.nativeEvent.actionName === 'increment') nudge(1);
+        if (event.nativeEvent.actionName === 'decrement') nudge(-1);
+      }}
+      style={styles.root}>
+      <FlatList
+        // Remounting when the unit changes puts the list at the right offset
+        // for the converted value without a second source of truth.
+        key={unit}
+        data={units}
+        horizontal
+        keyExtractor={item => String(item)}
+        renderItem={({ item }) => <UnitBlock label={item} />}
+        getItemLayout={(_, index) => ({
+          length: UNIT_PX,
+          offset: UNIT_PX * index,
+          index,
+        })}
+        contentOffset={{ x: (value - firstUnit) * UNIT_PX, y: 0 }}
+        contentContainerStyle={{ paddingHorizontal: sidePadding }}
+        snapToInterval={TICK_PX}
+        decelerationRate="fast"
+        showsHorizontalScrollIndicator={false}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        // The control is read as one adjustable element, so the list itself
+        // must not also be a VoiceOver stop.
+        importantForAccessibility="no-hide-descendants"
+      />
+
+      <View pointerEvents="none" style={styles.pointer} />
+    </View>
+  );
+}
+
+function UnitBlock({ label }: { label: number }) {
+  return (
+    <View style={styles.unit}>
+      <View style={styles.ticks}>
+        {Array.from({ length: TICKS_PER_UNIT }, (_, index) => (
+          <View key={index} style={[styles.tick, index === 0 ? styles.tickMajor : styles.tickMinor]} />
+        ))}
+      </View>
+      <Text style={styles.unitLabel}>{label}</Text>
+    </View>
+  );
+}
+
+const RULER_HEIGHT = 44;
+
+const styles = StyleSheet.create({
+  root: {
+    height: RULER_HEIGHT + 24,
+    justifyContent: 'flex-start',
+  },
+  unit: {
+    width: UNIT_PX,
+  },
+  ticks: {
+    flexDirection: 'row',
+    height: RULER_HEIGHT,
+    alignItems: 'flex-start',
+  },
+  tick: {
+    width: TICK_PX,
+    borderLeftWidth: 1,
+  },
+  tickMajor: {
+    height: RULER_HEIGHT,
+    borderLeftColor: color.label,
+  },
+  tickMinor: {
+    height: RULER_HEIGHT * 0.45,
+    borderLeftColor: color.separator,
+  },
+  unitLabel: {
+    color: color.label2,
+    fontSize: text.footnote,
+    marginTop: space.x1,
+    // The label belongs under its own major tick, which sits on the block's
+    // left edge, so it is shifted half its own box to centre on it.
+    marginLeft: -UNIT_PX / 2,
+    width: UNIT_PX,
+    textAlign: 'center',
+  },
+  pointer: {
+    position: 'absolute',
+    left: '50%',
+    top: 0,
+    width: 3,
+    height: RULER_HEIGHT + 6,
+    marginLeft: -1.5,
+    borderRadius: radius.capsule,
+    backgroundColor: color.tint,
+  },
+});
