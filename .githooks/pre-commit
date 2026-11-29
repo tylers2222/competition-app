@@ -1,0 +1,34 @@
+#!/bin/sh
+# Lint the staged JS/TS files with the repo's own Oxlint before each commit.
+# CI's lint job is the gate; this is the fast local pass.
+# Skip it with: git commit --no-verify
+
+top=$(git rev-parse --show-toplevel) || exit 1
+cd "$top" || exit 1
+
+oxlint=node_modules/.bin/oxlint
+
+if [ ! -x "$oxlint" ]; then
+	echo "pre-commit: no $oxlint, skipping lint; run npm install to enable it"
+	exit 0
+fi
+
+# One source of truth for the extensions, read as "$@" by both git calls below.
+set -- '*.js' '*.jsx' '*.ts' '*.tsx' '*.mjs' '*.cjs' '*.mts' '*.cts'
+
+# Nothing to lint. Check this first: on empty input GNU xargs still runs the
+# command once with no paths, which would lint the whole repo.
+if git diff --cached --quiet --diff-filter=ACMR -- "$@"; then
+	exit 0
+fi
+
+# oxlint applies the config's ignorePatterns to paths passed on the command line,
+# and exits 1 when that leaves nothing. --no-error-on-unmatched-pattern keeps a
+# commit that only touches ignored files (tools/oxlint/anti-slop, .claude) passing.
+if git diff --cached --name-only --diff-filter=ACMR -z -- "$@" |
+	xargs -0 "$oxlint" --no-error-on-unmatched-pattern; then
+	exit 0
+fi
+
+echo "pre-commit: oxlint found errors; fix them or use git commit --no-verify" >&2
+exit 1
