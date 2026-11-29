@@ -8,6 +8,10 @@ The product docs are in [`docs/product/`](docs/product/README.md). Start with `d
 
 The database design is in [`docs/data-model.md`](docs/data-model.md). It links to the ERD in Eraser and records Tyler's decisions on the data model. The ERD source is [`docs/data-model.eraser`](docs/data-model.eraser). Read it before you add a table, a column or a scoring rule.
 
+## Tests
+
+The testing policy is in [`docs/testing.md`](docs/testing.md). Read it before you write a test or add a test dependency. Tests are integration, end to end, runtime verification, property based, or fuzzing. There are no mocked unit tests, and each kind has its own folder under `tests/`. `npm run lint` fails on a mock or spy call, an import of a mocking library, and a test file outside its folder.
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:
