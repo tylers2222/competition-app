@@ -2,6 +2,8 @@ import { defineRule } from "@oxlint/plugins";
 
 import type { ESTree } from "@oxlint/plugins";
 
+import { isTestCode, repoRelativePath } from "../test-paths.ts";
+
 /** Test frameworks that hand out mocking helpers. */
 const FRAMEWORK_MODULES = new Set(["vitest", "@jest/globals", "bun:test", "node:test"]);
 
@@ -43,9 +45,10 @@ const MOCK_HELPERS = new Set([
   "resetAllMocks",
   "resetModules",
   "restoreAllMocks",
-  // The `mock` namespace of node:test.
+  // The `mock` namespace of node:test and bun:test.
   "getter",
   "method",
+  "module",
   "reset",
   "restoreAll",
   "setter",
@@ -54,9 +57,23 @@ const MOCK_HELPERS = new Set([
 type MockBindings = {
   readonly namespaces: ReadonlySet<string>;
   readonly helpers: ReadonlySet<string>;
+  readonly modules: ReadonlySet<string>;
 };
 
-const NO_MOCK_BINDINGS: MockBindings = { namespaces: new Set(), helpers: new Set() };
+type MutableMockBindings = {
+  readonly namespaces: Set<string>;
+  readonly helpers: Set<string>;
+  readonly modules: Set<string>;
+};
+
+const NO_MOCK_BINDINGS: MockBindings = {
+  namespaces: new Set(),
+  helpers: new Set(),
+  modules: new Set(),
+};
+
+/** Namespaces a test file may read without importing them, as test runners inject them. */
+const GLOBAL_NAMESPACES = ["vi", "jest"];
 
 /** The exported name an import specifier binds, which may be written as a string. */
 function importedName(specifier: ESTree.ImportSpecifier): string {
@@ -65,31 +82,107 @@ function importedName(specifier: ESTree.ImportSpecifier): string {
     : specifier.imported.value;
 }
 
-/**
- * The names a file binds to mocking APIs, so an alias such as
- * `import { vi as v } from "vitest"` is caught alongside the plain name.
- */
-function collectMockBindings(program: ESTree.Program): MockBindings {
-  const namespaces = new Set(["vi", "jest"]);
-  const helpers = new Set<string>();
+/** Record a local name bound to one export of a test framework. */
+function bindExport(bindings: MutableMockBindings, exported: string, local: string): void {
+  if (FRAMEWORK_NAMESPACES.has(exported)) bindings.namespaces.add(local);
 
-  for (const statement of program.body) {
-    if (statement.type !== "ImportDeclaration") continue;
+  if (MOCK_HELPERS.has(exported) || exported === "mock") bindings.helpers.add(local);
+}
 
-    if (!FRAMEWORK_MODULES.has(statement.source.value)) continue;
+/** The test framework a `require("...")` call loads. */
+function requiredFramework(expression: ESTree.Expression | null | undefined): string | null {
+  if (expression?.type !== "CallExpression") return null;
 
-    for (const specifier of statement.specifiers) {
-      if (specifier.type !== "ImportSpecifier") continue;
+  if (expression.callee.type !== "Identifier" || expression.callee.name !== "require") return null;
 
-      const exported = importedName(specifier);
+  const [request] = expression.arguments;
 
-      if (FRAMEWORK_NAMESPACES.has(exported)) namespaces.add(specifier.local.name);
+  if (request?.type !== "Literal") return null;
 
-      if (MOCK_HELPERS.has(exported) || exported === "mock") helpers.add(specifier.local.name);
+  const source = `${request.value}`;
+
+  return FRAMEWORK_MODULES.has(source) ? source : null;
+}
+
+/** Record the names an ESM import from a test framework binds. */
+function bindImport(bindings: MutableMockBindings, statement: ESTree.ImportDeclaration): void {
+  if (!FRAMEWORK_MODULES.has(statement.source.value)) return;
+
+  for (const specifier of statement.specifiers) {
+    if (specifier.type === "ImportSpecifier") {
+      bindExport(bindings, importedName(specifier), specifier.local.name);
+
+      continue;
     }
+
+    bindings.modules.add(specifier.local.name);
+  }
+}
+
+/**
+ * Record the names a `require()` of a test framework binds: the whole module
+ * (`const t = require("node:test")`), a destructured export
+ * (`const { mock: m } = require("node:test")`), or one member
+ * (`const m = require("node:test").mock`).
+ */
+function bindRequire(bindings: MutableMockBindings, declarator: ESTree.VariableDeclarator): void {
+  const { id, init } = declarator;
+
+  if (init?.type === "MemberExpression" && requiredFramework(init.object) !== null) {
+    const exported = memberName(init);
+
+    if (exported !== null && id.type === "Identifier") bindExport(bindings, exported, id.name);
+
+    return;
   }
 
-  return { namespaces, helpers };
+  if (requiredFramework(init) === null) return;
+
+  if (id.type === "Identifier") {
+    bindings.modules.add(id.name);
+
+    return;
+  }
+
+  if (id.type !== "ObjectPattern") return;
+
+  for (const property of id.properties) {
+    if (property.type !== "Property" || property.computed) continue;
+
+    const { key } = property;
+
+    if (key.type !== "Identifier" && key.type !== "Literal") continue;
+
+    const exported = key.type === "Identifier" ? key.name : `${key.value}`;
+
+    const local = property.value.type === "AssignmentPattern" ? property.value.left : property.value;
+
+    if (local.type === "Identifier") bindExport(bindings, exported, local.name);
+  }
+}
+
+/**
+ * The names a file binds to mocking APIs through a top-level import or
+ * `require()` of a test framework, so an alias such as
+ * `import { vi as v } from "vitest"` is caught alongside the plain name. In
+ * test code, the runner's global `vi` and `jest` count as bound too.
+ */
+function collectMockBindings(program: ESTree.Program, testCode: boolean): MockBindings {
+  const bindings: MutableMockBindings = {
+    namespaces: new Set(testCode ? GLOBAL_NAMESPACES : []),
+    helpers: new Set(),
+    modules: new Set(),
+  };
+
+  for (const statement of program.body) {
+    if (statement.type === "ImportDeclaration") bindImport(bindings, statement);
+
+    if (statement.type !== "VariableDeclaration") continue;
+
+    for (const declarator of statement.declarations) bindRequire(bindings, declarator);
+  }
+
+  return bindings;
 }
 
 /** The statically known property name of a member expression. */
@@ -101,21 +194,32 @@ function memberName(member: ESTree.MemberExpression): string | null {
   return member.property.type === "Literal" ? `${member.property.value}` : null;
 }
 
-/** Whether an expression reads a mocking namespace such as `vi`, `jest` or `t.mock`. */
+/**
+ * Whether an expression reads a mocking namespace: a bound `vi`, `jest` or
+ * `mock`, a whole framework module such as `import * as bun from "bun:test"`,
+ * or a namespace member of one such as `vitest.vi` or `nodeTest.mock`. In test
+ * code, any `<x>.mock` also counts, which catches the node:test context
+ * argument `t.mock`. Outside test code, only names bound to a framework count,
+ * so `settings.mock.reset()` in app code is left alone.
+ */
 function isFrameworkNamespace(
   expression: ESTree.Expression,
-  namespaces: ReadonlySet<string>,
+  bindings: MockBindings,
+  testCode: boolean,
 ): boolean {
-  if (expression.type === "Identifier") return namespaces.has(expression.name);
-
-  if (expression.type === "MemberExpression" && !expression.computed) {
-    return (
-      expression.property.type === "Identifier" &&
-      FRAMEWORK_NAMESPACES.has(expression.property.name)
-    );
+  if (expression.type === "Identifier") {
+    return bindings.namespaces.has(expression.name) || bindings.modules.has(expression.name);
   }
 
-  return false;
+  if (expression.type !== "MemberExpression" || expression.computed) return false;
+
+  if (expression.property.type !== "Identifier") return false;
+
+  if (!FRAMEWORK_NAMESPACES.has(expression.property.name)) return false;
+
+  if (testCode) return true;
+
+  return expression.object.type === "Identifier" && bindings.modules.has(expression.object.name);
 }
 
 /** Ban mock and spy helpers, so every test runs the code it claims to cover. */
@@ -133,17 +237,19 @@ export const noMockFunctionsRule = defineRule({
   },
   createOnce(context) {
     let bindings = NO_MOCK_BINDINGS;
+    let testCode = false;
 
     return {
       Program(node) {
-        bindings = collectMockBindings(node);
+        testCode = isTestCode(repoRelativePath(context));
+        bindings = collectMockBindings(node, testCode);
       },
       MemberExpression(node) {
         const helper = memberName(node);
 
         if (helper === null || !MOCK_HELPERS.has(helper)) return;
 
-        if (!isFrameworkNamespace(node.object, bindings.namespaces)) return;
+        if (!isFrameworkNamespace(node.object, bindings, testCode)) return;
 
         context.report({ node, messageId: "mockHelper", data: { helper } });
       },

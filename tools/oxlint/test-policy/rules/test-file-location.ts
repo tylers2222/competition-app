@@ -1,6 +1,8 @@
 import { defineRule } from "@oxlint/plugins";
 
-import type { ESTree, Context } from "@oxlint/plugins";
+import type { ESTree } from "@oxlint/plugins";
+
+import { isTestPath, repoRelativePath } from "../test-paths.ts";
 
 /**
  * One folder per allowed kind of test, so a path states what evidence the test
@@ -16,28 +18,6 @@ const ALLOWED_TEST_FOLDERS = [
 ];
 
 const MOCK_DIRECTORY = "__mocks__";
-
-const TEST_DIRECTORY = "__tests__";
-
-/**
- * The linted path, relative to the directory oxlint runs in. `npm run lint`
- * runs at the app root, so the result is the path as the repo spells it.
- */
-function repoRelativePath(context: Context): string {
-  const linted = context.physicalFilename.replaceAll("\\", "/");
-  const root = `${context.cwd.replaceAll("\\", "/")}/`;
-
-  return linted.startsWith(root) ? linted.slice(root.length) : linted;
-}
-
-/** Whether a path names a test, by its own name or by the folder holding it. */
-function isTestPath(segments: readonly string[]): boolean {
-  if (segments.includes(TEST_DIRECTORY)) return true;
-
-  const basename = segments.at(-1) ?? "";
-
-  return basename.includes(".test.") || basename.includes(".spec.");
-}
 
 /** Keep tests in the folder that names their kind, and ban mock fixture folders. */
 export const testFileLocationRule = defineRule({
