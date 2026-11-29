@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 export default function Index() {
   return (
     <View style={styles.container}>
-      <Text>Open up src/app/index.tsx to start working on your app!</Text>
+      <Text>Cache proof A: bundle from this commit</Text>
       <StatusBar style="auto" />
     </View>
   );
