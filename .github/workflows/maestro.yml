@@ -2,6 +2,7 @@ name: Maestro
 
 # macOS minutes cost about 10x Linux, so this job runs only when a PR
 # touches app code, native config, the Maestro flows or this file.
+# package.json / package-lock.json are left out on purpose: the request is screens only.
 on:
   pull_request:
     paths:
@@ -75,6 +76,7 @@ jobs:
           name: screenshots
           path: maestro-output/**/*.png
           if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload Maestro logs and report
         if: always()
@@ -85,3 +87,4 @@ jobs:
             maestro-output
             !maestro-output/**/*.png
           if-no-files-found: ignore
+          retention-days: 14

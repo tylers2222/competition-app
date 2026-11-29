@@ -55,6 +55,22 @@ npx tsc --noEmit
 
 The command prints nothing and exits 0 when the code typechecks. `tsconfig.json` extends `expo/tsconfig.base` and sets `"strict": true`, so TypeScript runs in strict mode.
 
+## Pre-commit hook
+
+Every commit runs Oxlint on the JS and TS files you staged, and stops the commit when Oxlint reports an error. The hook lints only those files, so it takes well under a second. A commit that stages no JS or TS file skips the lint, and so does a file that `ignorePatterns` in `oxlint.config.ts` excludes.
+
+`npm install` turns the hook on. The `prepare` script sets `core.hooksPath` to `.githooks`, so there is no hook manager to install and nothing to copy into `.git/hooks`. To set it by hand, run `git config core.hooksPath .githooks`.
+
+The hook lints the working-tree copy of each staged file, not the staged content. If you stage part of a file, Oxlint reads the whole file from disk, so it can report an error on a line you did not stage.
+
+To commit without the hook, pass `--no-verify`.
+
+```bash
+git commit --no-verify
+```
+
+The hook is a fast local check, not the gate. CI runs `npm run lint` over the whole repo, and that job decides whether the branch passes.
+
 ## Layout
 
 The app uses [Expo Router](https://docs.expo.dev/router/introduction/). The entry point is `expo-router/entry`, set in the `main` field of `package.json`. Expo Router finds the routes itself, so there is no root component to register.
