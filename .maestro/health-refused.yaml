@@ -5,7 +5,7 @@ tags:
 ---
 - runFlow: subflows/launch-fresh.yaml
 # The launch table sends a signed-out person to screen 1 (S1-1).
-- assertVisible: "Cache proof A"
+- assertVisible: "Compete on Anything"
 - takeScreenshot: 01-sign-in
 # Still waiting on a sign-in test hook: reach screen 7 as in the happy path,
 # tap its Health button, tap "Don't Allow" on Apple's Health sheet
