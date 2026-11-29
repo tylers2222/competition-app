@@ -238,11 +238,14 @@ jobs:
           if (a !== b) fail('the installed app holds a bundle that was not made in this run');
           const map = JSON.parse(fs.readFileSync(fresh + '.map', 'utf8'));
           if (!Array.isArray(map.sourcesContent)) fail('the source map has no sourcesContent');
+          // Files under src/ that git tracks at this commit. Metro names
+          // sources from the project root (/src/app/x.tsx) and adds virtual
+          // modules (src/app?ctx=...) that are not files; those are skipped.
+          const tracked = new Set(execFileSync('git', ['ls-files', 'src'], { encoding: 'utf8' }).split('\n').filter(Boolean));
           const inMap = new Map();
           map.sources.forEach((s, i) => {
-            // Metro names sources from the project root, as /src/app/x.tsx.
             const rel = s.replace(/^\//, '');
-            if (rel.startsWith('src/')) inMap.set(rel, map.sourcesContent[i]);
+            if (tracked.has(rel)) inMap.set(rel, map.sourcesContent[i]);
           });
           if (inMap.size === 0) {
             console.log(`${map.sources.length} sources, for example:\n${map.sources.slice(0, 5).join('\n')}`);
