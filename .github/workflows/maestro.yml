@@ -135,6 +135,11 @@ jobs:
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
       - name: Run the Maestro flows
+        env:
+          # A restored build reaches this step minutes sooner after the
+          # simulator boots, and the default driver start time ran out once
+          # (run 46228974559). Milliseconds.
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "180000"
         run: |
           maestro --version
           maestro --device "$UDID" test .maestro \
