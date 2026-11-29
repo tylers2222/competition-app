@@ -1,0 +1,6 @@
+# Starts the app from a clean install state.
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true

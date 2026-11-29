@@ -1,0 +1,13 @@
+appId: ${APP_ID}
+name: Health refused
+tags:
+  - onboarding
+---
+- runFlow: subflows/launch-fresh.yaml
+# master today: the app opens on the template home screen.
+- assertVisible: "Open up src/app/index.tsx to start working on your app!"
+- takeScreenshot: 01-first-screen
+# Waits for first-run (see the PR): reach screen 7 as in the happy path,
+# tap its Health button, tap "Don't Allow" on Apple's Health sheet
+# (Maestro's permissions block has no health option), then assert the
+# app goes on to screen 8. One takeScreenshot after each screen.
