@@ -243,7 +243,11 @@ jobs:
             const rel = path.relative(process.cwd(), path.resolve(s));
             if (rel.startsWith('src/')) inMap.set(rel, map.sourcesContent[i]);
           });
-          if (inMap.size === 0) fail('the source map names no file under src/');
+          if (inMap.size === 0) {
+            console.log(`${map.sources.length} sources, for example:\n${map.sources.slice(0, 5).join('\n')}`);
+            console.log(`sourcesContent entries: ${map.sourcesContent.length}`);
+            fail('the source map names no file under src/');
+          }
           for (const [rel, content] of inMap) {
             const head = execFileSync('git', ['show', `HEAD:${rel}`], { encoding: 'utf8' });
             if (content !== head) fail(`${rel} in the bundle differs from ${rel} at ${process.env.GITHUB_SHA}`);
