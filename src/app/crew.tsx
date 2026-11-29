@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
 import { Avatar } from '@/components/Avatar';
@@ -9,9 +9,9 @@ import * as backend from '@/lib/backend';
 import type { Face } from '@/lib/backend';
 import { gameLine } from '@/lib/display';
 import { useFirstRun } from '@/lib/first-run-state';
-import { color, radius, space, text } from '@/theme/tokens';
+import { CARD_PADDING, CARD_RADIUS, color, space, text } from '@/theme/tokens';
 
-const CIRCLE = 120;
+const CIRCLE = 96;
 
 /**
  * Screen 8, the last screen of this build. It ends on the people.
@@ -93,10 +93,7 @@ export default function Crew() {
         {crew ? (
           <View style={styles.card}>
             <Text style={styles.crewName}>{crew.crewName}</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.members}>
+            <View style={styles.members}>
               {others.map(face => (
                 <View key={face.userId} style={styles.member}>
                   <Avatar
@@ -105,12 +102,10 @@ export default function Crew() {
                     photoUrl={face.photoPath ? photoUrls[face.photoPath] : null}
                     size={56}
                   />
-                  {/* S8-3: with 7 other members every first name shows in
-                      full, so the row scrolls rather than truncating. */}
                   <Text style={styles.memberName}>{face.firstName}</Text>
                 </View>
               ))}
-            </ScrollView>
+            </View>
           </View>
         ) : null}
       </View>
@@ -142,8 +137,8 @@ const styles = StyleSheet.create({
   card: {
     alignSelf: 'stretch',
     backgroundColor: color.cell,
-    borderRadius: radius.cell,
-    padding: space.x4,
+    borderRadius: CARD_RADIUS,
+    padding: CARD_PADDING,
     gap: space.x3,
   },
   crewName: {
@@ -151,9 +146,13 @@ const styles = StyleSheet.create({
     fontSize: text.body,
     fontWeight: '700',
   },
+  // S8-3: every other member shows, so with 7 of them the faces wrap to a
+  // second row rather than sitting off the edge of the card.
   members: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     gap: space.x4,
-    paddingRight: space.x2,
   },
   member: {
     alignItems: 'center',
@@ -162,6 +161,6 @@ const styles = StyleSheet.create({
   },
   memberName: {
     color: color.label2,
-    fontSize: text.subhead,
+    fontSize: text.footnote,
   },
 });

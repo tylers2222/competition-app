@@ -69,3 +69,8 @@ export const MIN_TAP = 44;
 
 /** The frame's capsule buttons. */
 export const BUTTON_HEIGHT = 52;
+
+/** The frame's invitation and crew cards, which are rounder than a row. */
+export const CARD_RADIUS = 30;
+
+export const CARD_PADDING = 20;

@@ -11,7 +11,7 @@ import { crewFullMessage, deadInviteMessage, failureKind, saveFailureMessage } f
 import { friendCount, gameLine } from '@/lib/display';
 import { useFirstRun } from '@/lib/first-run-state';
 import { writePendingJoin } from '@/lib/store';
-import { color, radius, space, text } from '@/theme/tokens';
+import { CARD_PADDING, CARD_RADIUS, color, space, text } from '@/theme/tokens';
 
 /** S2-1: the card shows up to 4 faces. */
 const MAX_FACES = 4;
@@ -202,8 +202,8 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: color.cell,
-    borderRadius: radius.cell,
-    padding: space.x4,
+    borderRadius: CARD_RADIUS,
+    padding: CARD_PADDING,
     gap: space.x2,
   },
   cardHead: {
@@ -214,7 +214,7 @@ const styles = StyleSheet.create({
   },
   friends: {
     color: color.label2,
-    fontSize: text.body,
+    fontSize: text.subhead,
   },
   crew: {
     color: color.label,
