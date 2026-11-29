@@ -75,7 +75,7 @@ export default function SignIn() {
       />
 
       <View style={[styles.content, { paddingTop: insets.top + space.x2 }]}>
-        <Text style={styles.wordmark}>Compete on Anything</Text>
+        <Text style={styles.wordmark}>Cache proof A</Text>
 
         <View style={styles.bottom}>
           <Text style={styles.headline} accessibilityRole="header">
