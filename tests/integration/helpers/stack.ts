@@ -165,16 +165,41 @@ export async function sql<T extends Record<string, unknown>>(
   }
 }
 
-/** The log rows written for one table row, newest last. */
-export async function logRowsFor(table: string, rowId: string) {
-  const { data, error } = await admin
-    .from('write_log')
-    .select('id, table_name, row_id, action, actor, row_before, row_after')
-    .eq('table_name', table)
-    .eq('row_id', rowId)
-    .order('id');
+type LoggedValue = string | number | boolean | null;
 
-  if (error) throw error;
+export type LogRow = {
+  id: string;
+  table_name: string;
+  row_id: string;
+  action: string;
+  actor: string;
+  row_before: Record<string, LoggedValue> | null;
+  row_after: Record<string, LoggedValue> | null;
+};
 
-  return data ?? [];
+/**
+ * The log rows written for one table row, newest last.
+ *
+ * Read as the database owner, over the direct connection: no API key can
+ * read the log, the service key included (AU-5), so the REST API cannot be
+ * used here.
+ */
+export async function logRowsFor(table: string, rowId: string): Promise<LogRow[]> {
+  return sql<LogRow>(
+    `select id::text, table_name, row_id::text, action, actor, row_before, row_after
+       from public.write_log
+      where table_name = $1 and row_id = $2::uuid
+      order by id`,
+    [table, rowId],
+  );
+}
+
+/** How many log rows one table has, read as the owner like logRowsFor. */
+export async function logCountFor(table: string): Promise<number> {
+  const [row] = await sql<{ count: number }>(
+    'select count(*)::int as count from public.write_log where table_name = $1',
+    [table],
+  );
+
+  return row?.count ?? 0;
 }

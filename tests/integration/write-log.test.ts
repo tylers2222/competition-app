@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ANSWERS,
   admin,
+  logCountFor,
   logRowsFor,
   makeAccount,
   makeCrew,
@@ -69,7 +70,7 @@ describe('the write log', () => {
     expect(last.actor).toBe(person.userId);
     expect(last.row_before).not.toBeNull();
     expect(last.row_after).not.toBeNull();
-    expect(last.row_after.healthkit_connected_at).not.toBeNull();
+    expect(last.row_after?.healthkit_connected_at).not.toBeNull();
   });
 
   it('AU-2: a join logs the membership and the invitation, one row each', async () => {
@@ -108,11 +109,11 @@ describe('the write log', () => {
     const person = await makeAccount();
     const { crewId } = await makeCrew();
 
-    const before = (await adminLogCount('crew_members')) ?? 0;
+    const before = await logCountFor('crew_members');
     await person.client
       .from('crew_members')
       .insert({ crew_id: crewId, user_id: person.userId, role: 'owner' });
-    const after = (await adminLogCount('crew_members')) ?? 0;
+    const after = await logCountFor('crew_members');
 
     expect(after).toBe(before);
   });
@@ -143,14 +144,3 @@ describe('the write log', () => {
     expect(after[0]!.actor).toBe('server');
   });
 });
-
-async function adminLogCount(table: string): Promise<number | null> {
-  const { count, error } = await admin
-    .from('write_log')
-    .select('id', { count: 'exact', head: true })
-    .eq('table_name', table);
-
-  if (error) throw error;
-
-  return count;
-}
