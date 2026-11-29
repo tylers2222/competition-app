@@ -176,7 +176,9 @@ jobs:
             exit 1
           fi
           ENTRY=$(node -e "require('expo/scripts/resolveAppEntry')" "$PWD" ios absolute)
-          rm -rf "$APP/main.jsbundle" "$APP/assets"
+          # Bundled to a folder outside the app first, with its source map,
+          # so the canary below can compare the installed app with it.
+          OUT="$RUNNER_TEMP/bundle"; rm -rf "$OUT"; mkdir -p "$OUT/assets"
           npx expo export:embed \
             --entry-file "$ENTRY" \
             --platform ios \
@@ -184,12 +186,16 @@ jobs:
             --minify false \
             --bytecode \
             --reset-cache \
-            --bundle-output "$APP/main.jsbundle" \
-            --assets-dest "$APP"
+            --bundle-output "$OUT/main.jsbundle" \
+            --sourcemap-output "$OUT/main.jsbundle.map" \
+            --assets-dest "$OUT/assets"
+          rm -rf "$APP/main.jsbundle" "$APP/assets"
+          cp "$OUT/main.jsbundle" "$APP/main.jsbundle"
+          cp -R "$OUT/assets/." "$APP/"
           codesign --force --sign - --timestamp=none \
             --preserve-metadata=identifier,entitlements,flags "$APP"
           codesign --verify --verbose=2 "$APP"
-          echo "Bundle for ${GITHUB_SHA}: $(shasum -a 256 "$APP/main.jsbundle")"
+          echo "Bundle for ${GITHUB_SHA}: $(shasum -a 256 "$OUT/main.jsbundle")"
           echo "Native build from cache: ${{ steps.native-cache.outputs.cache-hit == 'true' }}"
 
       # Wait for the background simulator boot and Maestro download started
@@ -207,6 +213,43 @@ jobs:
           date -u +"%T install start"
           xcrun simctl install "$UDID" build/*.app
           date -u +"%T install done"
+
+      # Stale-bundle canary. Fails when the app installed on the simulator
+      # does not hold the JS bundled from this run's commit, which is the
+      # false pass a cached .app could give. It reads the bundle out of the
+      # installed app (not the file the bundle step wrote) and checks:
+      # 1. its bytes equal the bundle made in this run, and
+      # 2. that bundle's source map carries every file under src/ exactly as
+      #    this commit has it (git show HEAD:<file>).
+      - name: "Canary: the installed app runs this commit's JS"
+        run: |
+          INSTALLED="$(xcrun simctl get_app_container "$UDID" "$APP_ID" app)/main.jsbundle"
+          node - "$INSTALLED" "$RUNNER_TEMP/bundle" <<'JS'
+          const fs = require('fs'), path = require('path'), crypto = require('crypto');
+          const { execFileSync } = require('child_process');
+          const [installed, out] = process.argv.slice(2);
+          const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+          const fail = (m) => { console.log(`::error::Stale-bundle canary: ${m}`); process.exit(1); };
+          if (!fs.existsSync(installed)) fail(`no main.jsbundle in the installed app (${installed})`);
+          const fresh = path.join(out, 'main.jsbundle');
+          if (!fs.existsSync(fresh)) fail('no bundle was made in this run');
+          const [a, b] = [sha(installed), sha(fresh)];
+          console.log(`installed app bundle ${a}\nbundle made in this run ${b}`);
+          if (a !== b) fail('the installed app holds a bundle that was not made in this run');
+          const map = JSON.parse(fs.readFileSync(fresh + '.map', 'utf8'));
+          if (!Array.isArray(map.sourcesContent)) fail('the source map has no sourcesContent');
+          const inMap = new Map();
+          map.sources.forEach((s, i) => {
+            const rel = path.relative(process.cwd(), path.resolve(s));
+            if (rel.startsWith('src/')) inMap.set(rel, map.sourcesContent[i]);
+          });
+          if (inMap.size === 0) fail('the source map names no file under src/');
+          for (const [rel, content] of inMap) {
+            const head = execFileSync('git', ['show', `HEAD:${rel}`], { encoding: 'utf8' });
+            if (content !== head) fail(`${rel} in the bundle differs from ${rel} at ${process.env.GITHUB_SHA}`);
+          }
+          console.log(`OK: ${inMap.size} files under src/ in the installed bundle match commit ${process.env.GITHUB_SHA}`);
+          JS
 
       - name: Run the Maestro flows
         env:
