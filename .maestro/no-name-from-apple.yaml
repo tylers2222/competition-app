@@ -4,9 +4,9 @@ tags:
   - onboarding
 ---
 - runFlow: subflows/launch-fresh.yaml
-# master today: the app opens on the template home screen.
-- assertVisible: "Open up src/app/index.tsx to start working on your app!"
-- takeScreenshot: 01-first-screen
-# Waits for first-run (see the PR): sign in through a test hook that
+# The launch table sends a signed-out person to screen 1 (S1-1).
+- assertVisible: "Compete on Anything"
+- takeScreenshot: 01-sign-in
+# Still waiting on a sign-in test hook: sign in through a test hook that
 # returns no name, assert screen N asks for a name, type one, continue
 # to screen 2. One takeScreenshot after each screen.

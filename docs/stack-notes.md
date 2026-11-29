@@ -10,6 +10,7 @@ Verified facts about the libraries and tools in this app. One heading per librar
 
 - A Release build for the iOS Simulator, with the JS bundle embedded and no signing: `npx expo run:ios --configuration Release --device generic --output ./build`. `--device generic` builds for `generic/platform=iOS Simulator` without a booted simulator; `--output` copies the `.app` there. Prebuild runs first when `ios/` is absent. Source: https://docs.expo.dev/more/expo-cli.md (29 Nov 2026).
 - `CI=1` makes Expo CLI skip optional prompts and fail on required ones. Source: same page (29 Nov 2026).
+- `npx expo export --platform ios` bundles the JavaScript and the assets with no native toolchain, so it runs on `ubuntu-latest` and takes about a minute. It writes `dist/`. `EXPO_PUBLIC_*` values are inlined into the bundle but no module is executed, so placeholders are enough to bundle. Source: the Bundle job of competition-app PR #6 (run 46212864562), and https://docs.expo.dev/more/expo-cli.md. Checked 29 Nov 2026.
 - `app.json` has no `ios.bundleIdentifier` yet. The Maestro workflow sets `dev.competition.app.ci` on the runner only, until Tyler picks the real one.
 
 ## Maestro CLI

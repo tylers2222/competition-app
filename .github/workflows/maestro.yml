@@ -23,10 +23,17 @@ jobs:
     timeout-minutes: 45
     env:
       CI: "1"
-      # app.json has no ios.bundleIdentifier yet. The real one is a product
-      # decision, so CI sets a throwaway id on the runner only.
+      # app.json carries the bundle id on this branch, and the step below
+      # leaves it alone. This throwaway id is the fallback for a tree that
+      # has none, so CI never has to invent one over a real one.
       APP_ID: dev.competition.app.ci
       MAESTRO_VERSION: 2.12.1
+      # The bundle inlines whatever EXPO_PUBLIC_* holds, and the app reads
+      # them at startup, so the build needs values. Sign-in and every call
+      # are tapped on the simulator, which reaches no project: these are
+      # placeholders and reach nothing.
+      EXPO_PUBLIC_SUPABASE_URL: https://simulator-check.invalid
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: simulator-check
     steps:
       - uses: actions/checkout@v4
 

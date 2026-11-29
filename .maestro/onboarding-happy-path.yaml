@@ -4,10 +4,10 @@ tags:
   - onboarding
 ---
 - runFlow: subflows/launch-fresh.yaml
-# master today: the app opens on the template home screen.
-- assertVisible: "Open up src/app/index.tsx to start working on your app!"
-- takeScreenshot: 01-first-screen
-# Waits for first-run (see the PR): sign in (needs a test hook, the CI
+# The launch table sends a signed-out person to screen 1 (S1-1).
+- assertVisible: "Compete on Anything"
+- takeScreenshot: 01-sign-in
+# Still waiting on a sign-in test hook: sign in (needs a test hook, the CI
 # simulator has no Apple Account), invitations, birth year, sex, weight,
 # goal, photo, Health (tap "Allow" on Apple's Health sheet), in the crew.
 # One takeScreenshot after each screen.
