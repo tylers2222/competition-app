@@ -1,0 +1,39 @@
+name: Migrate
+
+# Applies supabase/migrations to the real Supabase project.
+# Pull requests: dry run only (shows what would change, changes nothing).
+# Merge to master: applies the migrations.
+on:
+  pull_request:
+    paths: ["supabase/**", ".github/workflows/migrate.yml"]
+  push:
+    branches: [master]
+    paths: ["supabase/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: migrate
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Link project
+        run: |
+          [ -f supabase/config.toml ] || supabase init
+          supabase link --project-ref "$PROJECT_ID"
+      - name: Dry run
+        if: github.event_name == 'pull_request'
+        run: supabase db push --remote --dry-run
+      - name: Apply
+        if: github.event_name != 'pull_request'
+        run: supabase db push --remote
