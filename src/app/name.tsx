@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { KeyboardAvoidingView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 
 import { PrimaryButton } from '@/components/Buttons';
@@ -46,6 +46,7 @@ export default function Name() {
 
   return (
     <Screen
+      avoidKeyboard
       footer={
         <PrimaryButton
           label="Continue"
@@ -54,34 +55,29 @@ export default function Name() {
           busy={busy}
         />
       }>
-      <KeyboardAvoidingView behavior="padding" style={styles.body}>
-        <Title title="What should your crew call you?" />
-        <View style={styles.field}>
-          <Field
-            value={value}
-            onChangeText={setValue}
-            placeholder="First name"
-            autoFocus
-            autoCapitalize="words"
-            autoCorrect={false}
-            maxLength={MAX_NAME}
-            returnKeyType="done"
-            accessibilityLabel="Your first name"
-            onSubmitEditing={() => {
-              if (canContinue && !busy) void onContinue();
-            }}
-          />
-          {error ? <ErrorText>{error}</ErrorText> : null}
-        </View>
-      </KeyboardAvoidingView>
+      <Title title="What should your crew call you?" />
+      <View style={styles.field}>
+        <Field
+          value={value}
+          onChangeText={setValue}
+          placeholder="First name"
+          autoFocus
+          autoCapitalize="words"
+          autoCorrect={false}
+          maxLength={MAX_NAME}
+          returnKeyType="done"
+          accessibilityLabel="Your first name"
+          onSubmitEditing={() => {
+            if (canContinue && !busy) void onContinue();
+          }}
+        />
+        {error ? <ErrorText>{error}</ErrorText> : null}
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  body: {
-    flex: 1,
-  },
   field: {
     marginTop: space.x8,
   },

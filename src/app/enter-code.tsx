@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { router } from 'expo-router';
 
@@ -67,6 +67,7 @@ export default function EnterCode() {
 
   return (
     <Screen
+      avoidKeyboard
       footer={
         <PrimaryButton
           label="Find crew"
@@ -76,60 +77,55 @@ export default function EnterCode() {
           busy={busy}
         />
       }>
-      <KeyboardAvoidingView behavior="padding" style={styles.body}>
-        {canGoBack ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            onPress={() => router.back()}
-            hitSlop={8}
-            style={styles.back}>
-            <SymbolView
-              name="chevron.left"
-              size={18}
-              weight="semibold"
-              tintColor={color.label}
-              fallback={<Text style={styles.backFallback}>‹</Text>}
-            />
-          </Pressable>
-        ) : null}
-
-        <Title
-          title="No invitations yet"
-          subtitle="Tap your invite link again, or enter its code."
-        />
-
-        <View style={styles.field}>
-          <Field
-            variant="code"
-            value={displayCode(code)}
-            onChangeText={onChange}
-            placeholder="Invite code"
-            autoFocus
-            autoCapitalize="characters"
-            // S2b-2: the keyboard does not autocorrect.
-            autoCorrect={false}
-            spellCheck={false}
-            autoComplete="off"
-            // One extra for the hyphen the display adds.
-            maxLength={CODE_LENGTH + 1}
-            returnKeyType="go"
-            accessibilityLabel="Invite code"
-            onSubmitEditing={() => {
-              if (isCompleteCode(code) && !busy) void onFind();
-            }}
+      {canGoBack ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={() => router.back()}
+          hitSlop={8}
+          style={styles.back}>
+          <SymbolView
+            name="chevron.left"
+            size={18}
+            weight="semibold"
+            tintColor={color.label}
+            fallback={<Text style={styles.backFallback}>‹</Text>}
           />
-          {error ? <ErrorText>{error}</ErrorText> : null}
-        </View>
-      </KeyboardAvoidingView>
+        </Pressable>
+      ) : null}
+
+      <Title
+        title="No invitations yet"
+        subtitle="Tap your invite link again, or enter its code."
+      />
+
+      <View style={styles.field}>
+        <Field
+          variant="code"
+          value={displayCode(code)}
+          onChangeText={onChange}
+          placeholder="Invite code"
+          autoFocus
+          autoCapitalize="characters"
+          // S2b-2: the keyboard does not autocorrect.
+          autoCorrect={false}
+          spellCheck={false}
+          autoComplete="off"
+          // One extra for the hyphen the display adds.
+          maxLength={CODE_LENGTH + 1}
+          returnKeyType="go"
+          accessibilityLabel="Invite code"
+          onSubmitEditing={() => {
+            if (isCompleteCode(code) && !busy) void onFind();
+          }}
+        />
+        {error ? <ErrorText>{error}</ErrorText> : null}
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  body: {
-    flex: 1,
-  },
   back: {
     width: MIN_TAP,
     height: MIN_TAP,
