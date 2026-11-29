@@ -48,6 +48,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Booting a fresh simulator takes about 2.5 min and downloading Maestro
+      # about 30 s. Neither needs anything from the steps below, so both run
+      # in the background while the JS is installed and bundled. The wait
+      # step before the flows checks that each one finished with exit 0.
+      - name: Boot a simulator and download Maestro in the background
+        run: |
+          export BG="$RUNNER_TEMP/bg"; mkdir -p "$BG"; echo "BG=$BG" >> "$GITHUB_ENV"
+          { nohup bash -c '
+            set -euo pipefail
+            date -u +"%T list devices"
+            UDID=$(xcrun simctl list devices available -j \
+              | jq -r "[.devices | to_entries[] | select(.key | test(\"iOS\")) | .value[] | select(.name | test(\"^iPhone\"))] | last | .udid")
+            echo "Simulator: $UDID"; echo "$UDID" > "$BG/udid"
+            date -u +"%T boot"
+            xcrun simctl boot "$UDID"
+            xcrun simctl bootstatus "$UDID" -b > /dev/null
+            date -u +"%T booted"
+          ' > "$BG/simulator.log" 2>&1 < /dev/null; echo $? > "$BG/simulator.exit"; } > /dev/null 2>&1 &
+          { nohup bash -c '
+            set -euo pipefail
+            date -u +"%T download Maestro $MAESTRO_VERSION"
+            curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
+              "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+            unzip -q "$RUNNER_TEMP/maestro.zip" -d "$HOME/.maestro-unzip"
+            mv "$HOME/.maestro-unzip/maestro" "$HOME/.maestro"
+            date -u +"%T Maestro ready"
+          ' > "$BG/maestro.log" 2>&1 < /dev/null; echo $? > "$BG/maestro.exit"; } > /dev/null 2>&1 &
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -127,20 +155,21 @@ jobs:
           echo "Bundle for ${GITHUB_SHA}: $(shasum -a 256 "$APP/main.jsbundle")"
           echo "Native build from cache: ${{ steps.native-cache.outputs.cache-hit == 'true' }}"
 
-      - name: Boot a simulator and install the app
+      # Wait for the background simulator boot and Maestro download started
+      # at the top of the job, then install the app with its fresh bundle.
+      - name: Wait for the simulator and Maestro, then install the app
         run: |
-          UDID=$(xcrun simctl list devices available -j \
-            | jq -r '[.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name | test("^iPhone"))] | last | .udid')
-          echo "Simulator: $UDID"
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" build/*.app
+          for job in simulator maestro; do
+            until [ -f "$BG/$job.exit" ]; do sleep 1; done
+            echo "::group::$job (background) log"; cat "$BG/$job.log"; echo "::endgroup::"
+            if [ "$(cat "$BG/$job.exit")" != 0 ]; then echo "::error::$job failed in the background"; exit 1; fi
+          done
+          UDID=$(cat "$BG/udid")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
-
-      - name: Install Maestro
-        run: |
-          curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+          date -u +"%T install start"
+          xcrun simctl install "$UDID" build/*.app
+          date -u +"%T install done"
 
       - name: Run the Maestro flows
         env:
