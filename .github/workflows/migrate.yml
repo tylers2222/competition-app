@@ -33,7 +33,7 @@ jobs:
           supabase link --project-ref "$PROJECT_ID"
       - name: Dry run
         if: github.event_name == 'pull_request'
-        run: supabase db push --dry-run
+        run: supabase db push --remote --dry-run
       - name: Apply
         if: github.event_name != 'pull_request'
-        run: supabase db push
+        run: supabase db push --remote
