@@ -5,7 +5,7 @@ tags:
 ---
 - runFlow: subflows/launch-fresh.yaml
 # master today: the app opens on the template home screen.
-- assertVisible: "Cache proof A: bundle from this commit"
+- assertVisible: "Open up src/app/index.tsx to start working on your app!"
 - takeScreenshot: 01-first-screen
 # Waits for first-run (see the PR): reach screen 7 as in the happy path,
 # tap its Health button, tap "Don't Allow" on Apple's Health sheet
