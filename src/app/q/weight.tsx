@@ -16,29 +16,34 @@ import {
   defaultUnitForRegion,
   displayValue,
   formatWeight,
-  fromDisplayValue,
   rangeFor,
+  shownValue,
+  toKg,
 } from '@/lib/weight';
-import { color, space, text } from '@/theme/tokens';
+import type { ChosenWeight } from '@/lib/weight';
+import { MIN_TAP, color, space, text } from '@/theme/tokens';
 
 /**
  * Screen 5. One large number over a ruler, with a kg/lb switch. No keyboard.
  *
- * Kilograms are the only value held. Pounds are derived for display, which
- * is what makes S5-4 true: switching the unit cannot change the weight,
- * because switching does not write.
+ * The value the person dragged to is held in the unit they dragged in, and
+ * the kilograms the server keeps are worked out once, on Continue. In lb a
+ * tenth of a pound is 0.045 kg, so holding kilograms instead made the number
+ * jump a tenth away from the pointer (S5-3).
  */
 export default function Weight() {
-  const [unit, setUnit] = useState<WeightUnit>(
+  const [chosen, setChosen] = useState<ChosenWeight>(() => {
     // S5-2: the phone's region decides on first view, and the person's own
     // choice is remembered after that.
-    () => readUnit() ?? defaultUnitForRegion(Localization.getLocales()[0]?.regionCode),
-  );
+    const unit = readUnit() ?? defaultUnitForRegion(Localization.getLocales()[0]?.regionCode);
 
-  const [kg, setKg] = useState<number>(() => readAnswers().weightKg ?? DEFAULT_KG);
+    return { unit, value: displayValue(readAnswers().weightKg ?? DEFAULT_KG, unit) };
+  });
+
+  const [unit, setUnit] = useState<WeightUnit>(chosen.unit);
 
   const range = useMemo(() => rangeFor(unit), [unit]);
-  const shown = displayValue(kg, unit);
+  const shown = shownValue(chosen, unit);
 
   const onUnitChange = useCallback((next: WeightUnit) => {
     setUnit(next);
@@ -46,10 +51,12 @@ export default function Weight() {
   }, []);
 
   const onContinue = useCallback(() => {
-    patchAnswers({ weightKg: kg });
+    // SPEC section 3: the answers stay on the phone until Goal → Continue,
+    // and kilograms are the stored form, so the conversion happens here.
+    patchAnswers({ weightKg: toKg(chosen) });
     rememberStep('goal');
     router.push('/q/goal');
-  }, [kg]);
+  }, [chosen]);
 
   return (
     <Screen footer={<PrimaryButton label="Continue" onPress={onContinue} />}>
@@ -72,12 +79,15 @@ export default function Weight() {
           <Text style={styles.unit}>{unit}</Text>
         </View>
 
+        {/* A new unit is a new scale, so the ruler is remounted on it: that
+            is the one moment its scroll position is set from the value. */}
         <Ruler
+          key={unit}
           value={shown}
           min={range.min}
           max={range.max}
           unit={unit}
-          onChange={next => setKg(fromDisplayValue(next, unit))}
+          onChange={next => setChosen({ unit, value: next })}
         />
       </View>
     </Screen>
@@ -93,7 +103,8 @@ const styles = StyleSheet.create({
   switchHost: {
     alignSelf: 'center',
     width: 160,
-    height: 36,
+    // X-10: every control people tap is at least 44 pt high.
+    height: MIN_TAP,
   },
   readout: {
     flexDirection: 'row',
@@ -103,7 +114,8 @@ const styles = StyleSheet.create({
   },
   number: {
     color: color.label,
-    fontSize: 76,
+    // The frame's readout.
+    fontSize: 84,
     fontWeight: '700',
     letterSpacing: -2,
   },

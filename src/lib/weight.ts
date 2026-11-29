@@ -51,6 +51,33 @@ export function fromDisplayValue(value: number, unit: 'kg' | 'lb'): number {
   return clampKg(unit === 'kg' ? value : lbToKg(value));
 }
 
+/**
+ * The weight the person last set, in the unit they set it in.
+ *
+ * S5-3: in lb the ruler moves in tenths of a pound, and 0.1 lb is 0.045 kg,
+ * so a value converted to kg and back is not the value the finger is on. The
+ * number on screen has to be the one they dragged to. So the unit travels
+ * with the value, every other number is derived from this pair, and nothing
+ * derived is ever written back into it.
+ *
+ * That is also what keeps S5-4 true: switching the unit does not write, so
+ * switching five times each way derives from the same pair five times.
+ */
+export type ChosenWeight = {
+  unit: 'kg' | 'lb';
+  value: number;
+};
+
+/** The chosen weight in the unit now on screen. */
+export function shownValue(chosen: ChosenWeight, unit: 'kg' | 'lb'): number {
+  return chosen.unit === unit ? chosen.value : displayValue(toKg(chosen), unit);
+}
+
+/** The kilograms to store, which is the only form the server keeps. */
+export function toKg(chosen: ChosenWeight): number {
+  return fromDisplayValue(chosen.value, chosen.unit);
+}
+
 /** Always one decimal, so "70" never shows where "70.0" belongs. */
 export function formatWeight(value: number): string {
   return value.toFixed(1);

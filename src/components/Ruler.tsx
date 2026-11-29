@@ -4,8 +4,10 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   StyleSheet,
+  type StyleProp,
   Text,
   View,
+  type ViewStyle,
   useWindowDimensions,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -55,8 +57,17 @@ export function Ruler({ value, min, max, unit, onChange }: Props) {
     [firstUnit, lastUnit],
   );
 
+  const listRef = useRef<FlatList<number>>(null);
   const lastHapticAt = useRef(0);
   const lastValue = useRef(value);
+
+  /**
+   * Set once, on mount. A scroll offset fed back from the value fights the
+   * finger: it reads the offset, derives a value, and pushes the offset back
+   * mid-drag. Screen 5 remounts this on a unit change, which is the only
+   * other moment the position comes from the value.
+   */
+  const initialOffset = useRef({ x: (value - firstUnit) * UNIT_PX, y: 0 }).current;
 
   const clamp = useCallback(
     (next: number) => Math.min(max, Math.max(min, Math.round(next * 10) / 10)),
@@ -86,9 +97,15 @@ export function Ruler({ value, min, max, unit, onChange }: Props) {
     [clamp, firstUnit, onChange],
   );
 
+  /** X-9: VoiceOver's swipe up and down, which has to move the ruler too. */
   const nudge = useCallback(
-    (direction: 1 | -1) => onChange(clamp(value + direction * STEP)),
-    [clamp, onChange, value],
+    (direction: 1 | -1) => {
+      const next = clamp(value + direction * STEP);
+      lastValue.current = next;
+      listRef.current?.scrollToOffset({ offset: (next - firstUnit) * UNIT_PX, animated: true });
+      onChange(next);
+    },
+    [clamp, firstUnit, onChange, value],
   );
 
   return (
@@ -105,9 +122,7 @@ export function Ruler({ value, min, max, unit, onChange }: Props) {
       }}
       style={styles.root}>
       <FlatList
-        // Remounting when the unit changes puts the list at the right offset
-        // for the converted value without a second source of truth.
-        key={unit}
+        ref={listRef}
         data={units}
         horizontal
         keyExtractor={item => String(item)}
@@ -117,7 +132,7 @@ export function Ruler({ value, min, max, unit, onChange }: Props) {
           offset: UNIT_PX * index,
           index,
         })}
-        contentOffset={{ x: (value - firstUnit) * UNIT_PX, y: 0 }}
+        contentOffset={initialOffset}
         contentContainerStyle={{ paddingHorizontal: sidePadding }}
         snapToInterval={TICK_PX}
         decelerationRate="fast"
@@ -139,7 +154,7 @@ function UnitBlock({ label }: { label: number }) {
     <View style={styles.unit}>
       <View style={styles.ticks}>
         {Array.from({ length: TICKS_PER_UNIT }, (_, index) => (
-          <View key={index} style={[styles.tick, index === 0 ? styles.tickMajor : styles.tickMinor]} />
+          <View key={index} style={[styles.tick, tickStyle(index)]} />
         ))}
       </View>
       <Text style={styles.unitLabel}>{label}</Text>
@@ -170,6 +185,10 @@ const styles = StyleSheet.create({
     height: RULER_HEIGHT,
     borderLeftColor: color.label,
   },
+  tickMid: {
+    height: RULER_HEIGHT * 0.7,
+    borderLeftColor: color.separator,
+  },
   tickMinor: {
     height: RULER_HEIGHT * 0.45,
     borderLeftColor: color.separator,
@@ -195,3 +214,10 @@ const styles = StyleSheet.create({
     backgroundColor: color.tint,
   },
 });
+
+/** The frame draws a tall tick on each whole unit and a middle one at .5. */
+function tickStyle(index: number): StyleProp<ViewStyle> {
+  if (index === 0) return styles.tickMajor;
+
+  return index === TICKS_PER_UNIT / 2 ? styles.tickMid : styles.tickMinor;
+}
