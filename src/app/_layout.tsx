@@ -4,8 +4,9 @@ import { Stack, router, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { Offline } from '@/components/Offline';
 import { FirstRunProvider, useFirstRun } from '@/lib/first-run-state';
-import { allowsRoute, hrefFor, routeFromPath } from '@/lib/model';
+import { guardFor, hrefFor, routeFromPath } from '@/lib/model';
 import { color } from '@/theme/tokens';
 
 /**
@@ -48,24 +49,30 @@ export default function RootLayout() {
  * Screen 1 and the invite link are never gated. The link has to be read
  * before anything can route on it (S2-3), and screen 1 is what changes the
  * state everything else is judged against.
+ *
+ * Until a load succeeds every other screen is covered (QA round 2, N2): a
+ * scheme link must not show a screen before the app knows who is looking.
  */
 function Guard({ children }: { children: ReactNode }) {
-  const { ready, destination } = useFirstRun();
-  const route = routeFromPath(usePathname());
-  const blocked = ready && !allowsRoute(destination, route);
+  const { status, destination } = useFirstRun();
+  const decision = guardFor(status, destination, routeFromPath(usePathname()));
 
   useEffect(() => {
-    if (!blocked) return;
+    if (decision !== 'redirect') return;
 
     router.replace(hrefFor(destination));
-  }, [blocked, destination]);
+  }, [decision, destination]);
 
   return (
     <>
       {children}
       {/* The navigator has to stay mounted for that replace to run, so a
           screen this person may not see is covered, not unmounted. */}
-      {blocked ? <View style={[StyleSheet.absoluteFill, styles.cover]} /> : null}
+      {decision === 'show' ? null : (
+        <View style={[StyleSheet.absoluteFill, styles.cover]}>
+          {status === 'offline' ? <Offline /> : null}
+        </View>
+      )}
     </>
   );
 }

@@ -11,11 +11,22 @@ import {
 import * as backend from './backend';
 import type { Account, CrewSummary, InvitationCard } from './backend';
 import { readPendingJoin } from './store';
-import { routeForLaunch, type Destination, type LaunchFacts } from './model';
+import {
+  loadStatusAfter,
+  loadStatusOnRetry,
+  routeForLaunch,
+  type Destination,
+  type LaunchFacts,
+  type LoadStatus,
+} from './model';
 
 type State = {
-  /** False until the first load finishes, so nothing routes on a guess. */
+  /** False until a load succeeds, so nothing routes on a guess. */
   ready: boolean;
+  /** SN-1, X-5: `offline` when every load so far has failed. */
+  status: LoadStatus;
+  /** Runs the load again, for the launch route's "Try again". */
+  retry: () => void;
   signedIn: boolean;
   account: Account | null;
   crews: CrewSummary[];
@@ -28,7 +39,7 @@ type State = {
 const FirstRunContext = createContext<State | null>(null);
 
 export function FirstRunProvider({ children }: { children: ReactNode }) {
-  const [ready, setReady] = useState(false);
+  const [status, setStatus] = useState<LoadStatus>('loading');
   const [signedIn, setSignedIn] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
   const [crews, setCrews] = useState<CrewSummary[]>([]);
@@ -62,33 +73,46 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    setSignedIn(true);
-
+    // Nothing is set until all of it is in, so a load that throws leaves the
+    // last good state whole, not "signed in with no account", which the
+    // launch table would read as "has no name" (SN-1).
     const [nextAccount, nextCrews, nextInvitations] = await Promise.all([
       backend.loadAccount(),
       backend.myCrews(),
       backend.myInvitations(),
     ]);
 
+    setSignedIn(true);
     setAccount(nextAccount);
     setCrews(nextCrews);
     setInvitations(nextInvitations);
     setPendingJoinTick(tick => tick + 1);
   }, []);
 
+  // Bumped by retry to run the load below again.
+  const [attempt, setAttempt] = useState(0);
+
+  const retry = useCallback(() => {
+    setStatus(loadStatusOnRetry);
+    setAttempt(n => n + 1);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
 
     const load = async () => {
+      let outcome: 'loaded' | 'failed' = 'loaded';
+
       try {
         await refresh();
       } catch {
-        // A failed load must still let the app render. Signed out is the
-        // safe answer: screen 1 is the only screen a signed-out person
-        // sees, and signing in again costs one tap.
-      } finally {
-        if (!cancelled) setReady(true);
+        // SN-1, X-5: a failed load is its own state. Neither signed out nor
+        // "signed in, no account" is true of a member with no connection, so
+        // the launch route says "No connection. Try again." until a load works.
+        outcome = 'failed';
       }
+
+      if (!cancelled) setStatus(previous => loadStatusAfter(previous, outcome));
     };
 
     void load();
@@ -101,7 +125,7 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       unsubscribe();
     };
-  }, [refresh]);
+  }, [refresh, attempt]);
 
   const value = useMemo<State>(() => {
     const pendingJoin = readPendingJoin();
@@ -119,7 +143,9 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
     };
 
     return {
-      ready,
+      ready: status === 'ready',
+      status,
+      retry,
       signedIn,
       account,
       crews,
@@ -127,7 +153,7 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
       refresh,
       destination: routeForLaunch(facts),
     };
-  }, [ready, signedIn, account, crews, invitations, refresh, pendingJoinTick]);
+  }, [status, retry, signedIn, account, crews, invitations, refresh, pendingJoinTick]);
 
   return <FirstRunContext.Provider value={value}>{children}</FirstRunContext.Provider>;
 }

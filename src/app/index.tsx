@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Redirect } from 'expo-router';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+import { Offline } from '@/components/Offline';
 import { useFirstRun } from '@/lib/first-run-state';
 import { hrefFor } from '@/lib/model';
 import { readPendingInviteCode } from '@/lib/store';
@@ -19,10 +20,11 @@ let delivered = false;
 /**
  * The launch table of SPEC section 3, applied. This route holds no UI of its
  * own: it waits for the first load and then sends the person to the screen
- * the table names (S1-10, X-5).
+ * the table names (S1-10, X-5). Until a load works it shows the wait, or
+ * "No connection. Try again." when the loads so far have failed (SN-1).
  */
 export default function Index() {
-  const { ready, destination } = useFirstRun();
+  const { ready, status, destination } = useFirstRun();
 
   // S2-3 with SN-1: the table answers screen 1 and screen N before any
   // invitation, so a code kept from a link tapped before signing in waits
@@ -35,6 +37,8 @@ export default function Index() {
   useEffect(() => {
     if (pendingCode) delivered = true;
   }, [pendingCode]);
+
+  if (status === 'offline') return <Offline />;
 
   if (!ready) {
     return (

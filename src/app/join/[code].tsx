@@ -20,13 +20,29 @@ import { color } from '@/theme/tokens';
  */
 export default function Join() {
   const { code } = useLocalSearchParams<{ code?: string }>();
-  const { ready, signedIn, refresh } = useFirstRun();
+  const { ready, status, signedIn, refresh } = useFirstRun();
   // A second run would open the invite twice; the route can re-render while
   // the first call is still out.
   const handled = useRef(false);
 
   useEffect(() => {
-    if (!ready || handled.current) return;
+    if (handled.current) return;
+
+    // SN-1: with no connection the link cannot be read against an account.
+    // The code is kept, and the launch route says "No connection. Try again."
+    // and hands the code back here once a load works (S2-3).
+    if (status === 'offline') {
+      handled.current = true;
+
+      const kept = normalizeCode(code ?? '');
+
+      if (kept) writePendingInviteCode(kept);
+      router.replace('/');
+
+      return;
+    }
+
+    if (!ready) return;
     handled.current = true;
 
     const normalized = normalizeCode(code ?? '');
@@ -89,7 +105,7 @@ export default function Join() {
     };
 
     void open();
-  }, [code, ready, refresh, signedIn]);
+  }, [code, ready, refresh, signedIn, status]);
 
   return (
     <View style={styles.root}>

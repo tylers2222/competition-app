@@ -101,7 +101,8 @@ export function Ruler({ value, min, max, unit, onChange }: Props) {
    * S5-3: the value stops at each end of the range, and the scale is built
    * in whole units, so the last block leaves up to a unit of travel past the
    * last value. The scroll is pulled back to the value when it settles, so
-   * the pointer cannot sit where the number is not.
+   * the pointer cannot sit where the number is not. A slow drag let go with
+   * no momentum fires no momentum event, so the end of a drag settles too.
    */
   const settle = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -158,6 +159,7 @@ export function Ruler({ value, min, max, unit, onChange }: Props) {
         decelerationRate="fast"
         showsHorizontalScrollIndicator={false}
         onScroll={onScroll}
+        onScrollEndDrag={settle}
         onMomentumScrollEnd={settle}
         scrollEventThrottle={16}
         // The control is read as one adjustable element, so the list itself

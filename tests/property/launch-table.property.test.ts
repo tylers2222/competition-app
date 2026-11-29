@@ -15,11 +15,14 @@ import {
   QUESTION_STEPS,
   allowsRoute,
   backDestinationFor,
+  guardFor,
   hrefFor,
+  loadStatusAfter,
+  loadStatusOnRetry,
   routeForLaunch,
   routeFromPath,
 } from '../../src/lib/model';
-import type { Destination, LaunchFacts, Route } from '../../src/lib/model';
+import type { Destination, LaunchFacts, LoadStatus, Route } from '../../src/lib/model';
 
 /** A person who has just installed the app. Each case says what differs. */
 const FRESH: LaunchFacts = {
@@ -268,5 +271,65 @@ describe('Back from a question', () => {
   it('goes from birth year to the screen Join was tapped on', () => {
     expect(backDestinationFor('birth-year', 2)).toEqual({ screen: 'invitations' });
     expect(backDestinationFor('birth-year', 0)).toEqual({ screen: 'enter-code' });
+  });
+});
+
+/**
+ * QA round 2, N1 and N2: the launch table is read only after a load has
+ * succeeded. Before that the app knows nothing about the person, and a
+ * signed-in member with no connection must not be asked for their name.
+ */
+describe('nothing routes until a load succeeds', () => {
+  const ALL_ROUTES: readonly Route[] = [
+    'index',
+    'sign-in',
+    'name',
+    'invitations',
+    'enter-code',
+    'question',
+    'photo',
+    'health',
+    'crew',
+    'join',
+    'unknown',
+  ];
+
+  it('makes a failed first load offline, not signed in with no name', () => {
+    expect(loadStatusAfter('loading', 'failed')).toBe('offline');
+    expect(loadStatusAfter('offline', 'failed')).toBe('offline');
+  });
+
+  it('becomes ready on the first load that succeeds, and a retry waits again', () => {
+    expect(loadStatusOnRetry('offline')).toBe('loading');
+    expect(loadStatusAfter('loading', 'loaded')).toBe('ready');
+    expect(loadStatusAfter('offline', 'loaded')).toBe('ready');
+  });
+
+  it('keeps a good load when a later one fails', () => {
+    expect(loadStatusAfter('ready', 'failed')).toBe('ready');
+    expect(loadStatusOnRetry('ready')).toBe('ready');
+  });
+
+  it('covers every guarded route while not ready, whatever the table would say', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<LoadStatus>('loading', 'offline'),
+        fc.constantFrom(...ALL_ROUTES),
+        (status, route) => {
+          const expected = ['index', 'sign-in', 'join'].includes(route) ? 'show' : 'cover';
+
+          // Screen N is what the old code sent an offline member to.
+          expect(guardFor(status, { screen: 'name' }, route)).toBe(expected);
+          expect(guardFor(status, { screen: 'crew', crewId: 'crew-1' }, route)).toBe(expected);
+        },
+      ),
+    );
+  });
+
+  it('once ready, shows what the table allows and redirects the rest', () => {
+    expect(guardFor('ready', { screen: 'name' }, 'name')).toBe('show');
+    expect(guardFor('ready', { screen: 'name' }, 'health')).toBe('redirect');
+    expect(guardFor('ready', { screen: 'sign-in' }, 'sign-in')).toBe('show');
+    expect(guardFor('ready', { screen: 'sign-in' }, 'unknown')).toBe('redirect');
   });
 });

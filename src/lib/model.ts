@@ -236,6 +236,50 @@ export function allowsRoute(destination: Destination, route: Route): boolean {
   return ALLOWED_ROUTES[destination.screen].includes(route);
 }
 
+/**
+ * Where the app's state is before anything may route on it (SN-1, X-5).
+ *
+ * `loading`: no load has finished yet. `offline`: every load so far has
+ * failed, so the app knows nothing about this person, and "signed in, no
+ * account" must not be read as "has no name" and sent to screen N.
+ * `ready`: a load has succeeded, and the launch table may be read.
+ */
+export type LoadStatus = 'loading' | 'offline' | 'ready';
+
+/**
+ * A load that succeeds makes the state ready. One that fails leaves a ready
+ * state as it was, because the last good load still stands (the load sets
+ * nothing until all of it is in), and leaves any other state offline.
+ */
+export function loadStatusAfter(previous: LoadStatus, outcome: 'loaded' | 'failed'): LoadStatus {
+  if (outcome === 'loaded') return 'ready';
+
+  return previous === 'ready' ? 'ready' : 'offline';
+}
+
+/** A retry shows the wait again, unless a good load already stands. */
+export function loadStatusOnRetry(previous: LoadStatus): LoadStatus {
+  return previous === 'ready' ? 'ready' : 'loading';
+}
+
+/**
+ * S1-1 with SN-1: what the root guard does with the screen now showing.
+ * The launch route, screen 1 and the link draw their own state, so they
+ * show. Any other screen is covered until a load succeeds, then shown if the
+ * launch table allows it and sent to the table's answer if not.
+ */
+export function guardFor(
+  status: LoadStatus,
+  destination: Destination,
+  route: Route,
+): 'show' | 'cover' | 'redirect' {
+  if (UNGUARDED.includes(route)) return 'show';
+
+  if (status !== 'ready') return 'cover';
+
+  return allowsRoute(destination, route) ? 'show' : 'redirect';
+}
+
 /** True when all four answers are in, so screens 3 to 6 are skipped. */
 export function isProfileComplete(
   answers: DraftAnswers | null | undefined,
