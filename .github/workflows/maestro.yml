@@ -104,8 +104,8 @@ jobs:
           KEY="maestro-ios-app-$ImageOS-$XCODE-$FINGERPRINT"
           echo "Native cache key: $KEY"
           echo "key=$KEY" >> "$GITHUB_OUTPUT"
-          echo "ccache-key=maestro-ios-ccache-$ImageOS-$XCODE-$FINGERPRINT" >> "$GITHUB_OUTPUT"
-          echo "ccache-prefix=maestro-ios-ccache-$ImageOS-$XCODE-" >> "$GITHUB_OUTPUT"
+          echo "ccache-key=maestro-ios-ccache2-$ImageOS-$XCODE-$FINGERPRINT" >> "$GITHUB_OUTPUT"
+          echo "ccache-prefix=maestro-ios-ccache2-$ImageOS-$XCODE-" >> "$GITHUB_OUTPUT"
 
       - name: Restore the cached native build
         id: native-cache
@@ -125,7 +125,7 @@ jobs:
         if: steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v5
         with:
-          path: ~/.ccache
+          path: ~/Library/Caches/ccache
           key: ${{ steps.native-key.outputs.ccache-key }}
           restore-keys: ${{ steps.native-key.outputs.ccache-prefix }}
 
@@ -140,17 +140,24 @@ jobs:
           curl -fsSL "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/ccache-$CCACHE_VERSION-darwin.tar.gz" \
             | tar xz -C "$RUNNER_TEMP/ccache-bin" --strip-components 1
           export PATH="$RUNNER_TEMP/ccache-bin:$PATH"
-          export CCACHE_DIR="$HOME/.ccache"
+          # Xcode does not pass this shell's environment to the compile
+          # tasks, so a CCACHE_DIR set here never reached ccache (run
+          # 46239368818: 0 hits, 0 misses). ccache's own macOS default,
+          # ~/Library/Caches/ccache, is what the compile tasks use, and it is
+          # the path cached above and below.
+          export CCACHE_DIR="$HOME/Library/Caches/ccache"
           ccache --version | head -1
           ccache --zero-stats
           npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
           ccache --show-stats --verbose
+          du -sh "$CCACHE_DIR" 2>/dev/null || true
+          find "$HOME" -maxdepth 4 -type d -iname '*ccache*' -not -path '*/node_modules/*' 2>/dev/null | head
 
       - name: Save the compiler cache
         if: steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
-          path: ~/.ccache
+          path: ~/Library/Caches/ccache
           key: ${{ steps.native-key.outputs.ccache-key }}
 
       # Saved right after the build, so a later failing flow still leaves
