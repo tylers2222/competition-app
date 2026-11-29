@@ -8,7 +8,7 @@ Status: draft for Tyler's approval. All 6 steps were walked through with Tyler o
 
 ## Conventions
 
-- Primary keys are UUIDs named `id`.
+- Primary keys are UUIDs named `id`. The one exception is the first-run build's `write_log`, which is append-only and uses a bigint `id`, so that the key is also the order the writes happened in.
 - Foreign keys are named `<table singular>_id`.
 - Timestamps are stored in UTC, as `created_at` and `updated_at`. Events use `<verb>_at`.
 - Table and column names are snake_case and plural for tables.
@@ -18,16 +18,34 @@ Status: draft for Tyler's approval. All 6 steps were walked through with Tyler o
 
 | Entity | Why it exists |
 |---|---|
-| `users` | One person with an iPhone. `timezone` is needed for the week-end rule (risk F2). `healthkit_connected_at` records that the person connected Apple Health once at setup (job 2.4). |
+| `users` | One person with an iPhone. `timezone` is needed for the week-end rule (risk F2). `healthkit_connected_at` records that Apple Health **was asked** once at setup (job 2.4). It is not proof that anything was allowed: Apple hides a refusal, so a refused type looks the same as a type with no data. `first_name` and `last_name` come from Apple on the first sign-in. `photo_path` points at the selfie, and `photo_step_done_at` records that the photo step is done, with a photo or with "Not now". |
 | `crews` | One group of 3 to 8 friends (PRD §4). |
 | `crew_members` | Links a user to a crew, with a role. `joined_at` lets a person who joins mid-week score right away (job 6.5). `left_at` keeps past weeks correct after someone leaves. |
-| `crew_invites` | The invite link shared in the group chat (job 6.2). It can expire and be revoked. |
+| `crew_invites` | The invite link shared in the group chat (job 6.2). It can expire and be revoked. Its `code` is 8 characters from 31 symbols: capitals and digits with the look-alikes 0, O, 1, I and L removed. |
+| `invite_openings` | The invitations on an account: which invite, which account, when it was opened, when it was declined and when it was joined. Added 2026-11-29 for the first-run build. Without it, an account that opened a link had nowhere to keep that invitation, so screen 2 had no list and "Opening the same link again brings it back" had nothing to bring back. One row per invite and account. Its three states are open (neither timestamp set), declined and joined. |
 
 Tyler's decisions (2026-11-28):
 
 - A person can be in more than one crew. This answers open question 13.
 - The crew owner has admin powers: remove members, revoke invites and reset a week. Everyone else is equal.
 - Friends join with an invite link that can expire and be revoked.
+
+### The selfie and the account (added 2026-11-29)
+
+The selfie and the time the photo step was done go on `users`, never on
+`user_profiles`. `user_profiles` is private to the person (X-7), and the selfie
+is the one thing about an account that other people do see.
+
+What other people may read about an account is exactly three things: the first
+name, the initial of the last name and the selfie (SPEC 7.2). Not the full last
+name, not the email, not the time zone, not the time Health was asked, and not
+one of the profile answers. In the first-run build that is not a convention the
+app follows. `public.users` is readable only on your own row, and the three
+visible fields come from one database function, `public.crew_faces`, so no query
+path to the rest exists.
+
+The email is not a column of `users`. Supabase Auth keeps it in `auth.users`,
+which the app's API does not reach.
 
 ## Step 2: games
 
@@ -48,7 +66,7 @@ Tyler's decisions (2026-11-28):
 
 | Entity | Why it exists |
 |---|---|
-| `user_profiles` | The inputs the PubMed synthesis needs from a person: body weight, birth year (age), sex and goal (open question 5). One row per user. |
+| `user_profiles` | The inputs the PubMed synthesis needs from a person: body weight, birth year (age), sex and goal (open question 5). One row per user. Private to the person, crew-mates included (X-7). `goal` allows `maintain`, which the first-run flow does not offer: it asks for `cut` or `bulk` only. |
 | `data_sources` | Which plug-in feeds each person's metric. Scoring reads `daily_metrics`, never the provider, so a person can swap a food app without changing the rules (PRD §6.4, principle 10). |
 | `daily_metrics` | One daily total per person, metric and local day. Private to the owner (PRD §6.3). A missing row means "no data", never zero (principle 9). |
 | `target_rules` | The PubMed synthesis as versioned rules: a formula from profile inputs to a target, a safe min and max, the evidence and citations, and Tyler's approval (principle 7, risk T2). |
@@ -167,6 +185,6 @@ These are not decided. The schema can hold any answer, because each one is store
 4. **PubMed target formulas** for each non-negotiable, including gym, run and rest (risk T2).
 5. **How rest is proven**: Apple's Screen Time data is not in HealthKit. For now, rest is self-reported with proof and can be challenged.
 6. **Gym and run data source**: assumed to be Apple Health workouts. Confirm the workout types that count.
-7. **Database product and backend**: not chosen (out of scope for COM-7). Supabase is the lead option: Postgres, Auth with Sign in with Apple, and Storage for proof.
+7. ~~**Database product and backend**~~: **decided 2026-11-29. Supabase, with the app talking to it directly and no API server of our own** (Tyler; SPEC section 7). Postgres, Auth with Sign in with Apple, and Storage for the selfies and later for proof. Every rule is a row rule or a database function, because the app holds only the public key and the repo is public. The first-run build is in `supabase/migrations/20261129120000_first_run.sql`, with `supabase/README.md` beside it. It also adds a write log: one row per insert, update and delete on every table, because there is no API layer left to log writes (SPEC 7.3).
 8. **A struck day**: does it count as a missed non-negotiable (miss penalty), or just zero?
 9. **Schema review findings** (Fable 5.2 review, 2026-11-28) still to apply: unique constraints, ledger duplicate guard, versioned scoring items, a final-game lock, date-based game boundaries, enforcing the one-way reveal, privacy of `reason` / the Jev cache / food targets / proof storage, and locking tasks after scoring.
