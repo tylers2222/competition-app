@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Redirect } from 'expo-router';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
@@ -6,7 +7,13 @@ import { hrefFor } from '@/lib/model';
 import { readPendingInviteCode } from '@/lib/store';
 import { color } from '@/theme/tokens';
 
-/** Whether this run of the app has already handed a kept invite code over. */
+/**
+ * Whether this run of the app has already handed a kept invite code to
+ * `/join/{code}`. S2-3 keeps the code until the call that opens it answers,
+ * and that call can fail, so without this the failure would come back here
+ * and be handed over again, alerting in a circle. One try a run, and the
+ * next launch tries again.
+ */
 let delivered = false;
 
 /**
@@ -17,6 +24,18 @@ let delivered = false;
 export default function Index() {
   const { ready, destination } = useFirstRun();
 
+  // S2-3 with SN-1: the table answers screen 1 and screen N before any
+  // invitation, so a code kept from a link tapped before signing in waits
+  // until the account has a name, and is delivered here after that.
+  const waitingOnAccount = destination.screen === 'sign-in' || destination.screen === 'name';
+
+  const pendingCode =
+    ready && !delivered && !waitingOnAccount ? readPendingInviteCode() : null;
+
+  useEffect(() => {
+    if (pendingCode) delivered = true;
+  }, [pendingCode]);
+
   if (!ready) {
     return (
       <View style={styles.loading}>
@@ -25,17 +44,7 @@ export default function Index() {
     );
   }
 
-  // S2-3 with SN-1: a link tapped before signing in is delivered here, once
-  // the person is signed in and has a name, so screen N still comes before
-  // the invitation. `/join/{code}` keeps the code when its call never
-  // answered, so this hands it over once a run and the next launch retries;
-  // handing it over again in the same run would alert in a circle.
-  const pendingCode = delivered ? null : readPendingInviteCode();
-  const waitingOnAccount = destination.screen === 'sign-in' || destination.screen === 'name';
-
-  if (pendingCode && !waitingOnAccount) {
-    delivered = true;
-
+  if (pendingCode) {
     return <Redirect href={`/join/${pendingCode}`} />;
   }
 
