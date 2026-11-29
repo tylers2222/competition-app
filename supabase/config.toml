@@ -1,0 +1,68 @@
+# Local Supabase, for the integration tests in CI (`supabase start`).
+#
+# Only the four services the tests need are on: the database, auth, the REST
+# API and storage. Studio, realtime, the mail catcher, edge runtime and
+# analytics are off, because every container costs start-up time in CI and
+# nothing here uses them.
+#
+# This file configures the LOCAL stack only. It is not applied to a hosted
+# Supabase project, and it holds no secrets: `supabase start` prints the
+# local anon and service keys, which are the same well-known development
+# keys on every machine.
+
+project_id = "compete-first-run"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 17
+
+[db.pooler]
+enabled = false
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:3000"
+additional_redirect_urls = []
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+enable_signup = true
+enable_anonymous_sign_ins = false
+
+# The tests make their users with the admin API and sign them in with a
+# password. Sign in with Apple is what the app uses, and it cannot be driven
+# from CI, so the identity provider is not what these tests cover: the row
+# rules they do cover are the same whichever provider created the account.
+[auth.email]
+enable_signup = true
+enable_confirmations = false
+double_confirm_changes = false
+
+[auth.sms]
+enable_signup = false
+
+[storage]
+enabled = true
+file_size_limit = "2MiB"
+
+[studio]
+enabled = false
+
+[inbucket]
+enabled = false
+
+[realtime]
+enabled = false
+
+[analytics]
+enabled = false
+
+[edge_runtime]
+enabled = false

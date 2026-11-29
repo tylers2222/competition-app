@@ -29,9 +29,13 @@
   },
   "devDependencies": {
     "@oxlint/plugins": "1.78.0",
+    "@types/pg": "^8.15.5",
     "@types/react": "~19.3.0",
+    "fast-check": "^4.3.0",
     "oxlint": "1.78.0",
-    "typescript": "~6.0.3"
+    "pg": "^8.16.3",
+    "typescript": "~6.0.3",
+    "vitest": "^3.2.4"
   },
   "scripts": {
     "start": "expo start",
@@ -40,7 +44,9 @@
     "web": "expo start --web",
     "doctor": "npx react-doctor@latest --no-telemetry",
     "lint": "oxlint",
-    "prepare": "git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git config core.hooksPath .githooks || true"
+    "prepare": "git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git config core.hooksPath .githooks || true",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   },
   "private": true
 }
