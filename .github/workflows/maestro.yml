@@ -30,8 +30,9 @@ jobs:
   maestro-ios:
     # Standard GitHub-hosted arm64 runner: free on a public repo.
     runs-on: macos-26
-    # A cold native build took 39 min after #6 (run 46230820306).
-    timeout-minutes: 60
+    # A cold native build took 39 min after #6 (run 46230820306) and 59 min
+    # on a slow runner (run 46310602349).
+    timeout-minutes: 90
     env:
       CI: "1"
       # app.json carries the bundle id on this branch, and the step below
@@ -104,8 +105,8 @@ jobs:
           KEY="maestro-ios-app-$ImageOS-$XCODE-$FINGERPRINT"
           echo "Native cache key: $KEY"
           echo "key=$KEY" >> "$GITHUB_OUTPUT"
-          echo "ccache-key=maestro-ios-ccache2-$ImageOS-$XCODE-$FINGERPRINT" >> "$GITHUB_OUTPUT"
-          echo "ccache-prefix=maestro-ios-ccache2-$ImageOS-$XCODE-" >> "$GITHUB_OUTPUT"
+          echo "cas-key=maestro-ios-cas-$ImageOS-$XCODE-$FINGERPRINT" >> "$GITHUB_OUTPUT"
+          echo "cas-prefix=maestro-ios-cas-$ImageOS-$XCODE-" >> "$GITHUB_OUTPUT"
 
       - name: Restore the cached native build
         id: native-cache
@@ -116,49 +117,45 @@ jobs:
 
       # On a miss the app is built from this commit's native inputs. Most of
       # that time is clang compiling the pods that ship as source (RNScreens,
-      # Reanimated, Worklets and more). ccache keeps each object file keyed on
-      # its preprocessed source and compiler flags, so the cache from the
-      # nearest older fingerprint (restore-keys) is safe to start from: a
-      # file whose inputs changed is compiled again, one that did not is
+      # Reanimated, Worklets and more). Xcode 26's compilation cache keeps
+      # each compile's output in a content-addressed store (CAS) keyed on its
+      # exact inputs (sources, headers, flags, compiler), so the store from
+      # the nearest older fingerprint (restore-keys) is safe to start from:
+      # a file whose inputs changed is compiled again, one that did not is
       # reused. The .app itself is never reused across fingerprints.
-      - name: Restore the compiler cache
+      # (ccache did not work here: on Xcode 26 clang never went through
+      # React Native's ccache wrapper, runs 46239368818 and 46310602349.)
+      - name: Restore the compilation cache
         if: steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v5
         with:
-          path: ~/Library/Caches/ccache
-          key: ${{ steps.native-key.outputs.ccache-key }}
-          restore-keys: ${{ steps.native-key.outputs.ccache-prefix }}
+          path: ~/Library/Developer/Xcode/DerivedData/*/CompilationCache.noindex
+          key: ${{ steps.native-key.outputs.cas-key }}
+          restore-keys: ${{ steps.native-key.outputs.cas-prefix }}
 
       - name: Build a Release app for the iOS Simulator
         if: steps.native-cache.outputs.cache-hit != 'true'
-        env:
-          # React Native's Podfile hook points CC/CXX at ccache when this is 1.
-          USE_CCACHE: "1"
-          CCACHE_VERSION: 4.14.3
         run: |
-          mkdir -p "$RUNNER_TEMP/ccache-bin"
-          curl -fsSL "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/ccache-$CCACHE_VERSION-darwin.tar.gz" \
-            | tar xz -C "$RUNNER_TEMP/ccache-bin" --strip-components 1
-          export PATH="$RUNNER_TEMP/ccache-bin:$PATH"
-          # Xcode does not pass this shell's environment to the compile
-          # tasks, so a CCACHE_DIR set here never reached ccache (run
-          # 46239368818: 0 hits, 0 misses). ccache's own macOS default,
-          # ~/Library/Caches/ccache, is what the compile tasks use, and it is
-          # the path cached above and below.
-          export CCACHE_DIR="$HOME/Library/Caches/ccache"
-          ccache --version | head -1
-          ccache --zero-stats
+          # xcodebuild applies this file on top of every target's settings.
+          XCCONFIG="$RUNNER_TEMP/compile-cache.xcconfig"
+          printf '%s\n' \
+            'COMPILATION_CACHE_ENABLE_CACHING = YES' \
+            'CLANG_ENABLE_COMPILE_CACHE = YES' \
+            'SWIFT_ENABLE_COMPILE_CACHE = YES' > "$XCCONFIG"
+          export XCODE_XCCONFIG_FILE="$XCCONFIG"
+          ls -d ~/Library/Developer/Xcode/DerivedData/*/CompilationCache.noindex 2>/dev/null \
+            && du -sh ~/Library/Developer/Xcode/DerivedData/*/CompilationCache.noindex || echo "No compilation cache restored"
           npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
-          ccache --show-stats --verbose
-          du -sh "$CCACHE_DIR" 2>/dev/null || true
-          find "$HOME" -maxdepth 4 -type d -iname '*ccache*' -not -path '*/node_modules/*' 2>/dev/null | head
+          echo "::group::Compilation cache after the build"
+          find ~/Library/Developer/Xcode/DerivedData ios/build -maxdepth 3 -iname '*CompilationCache*' -exec du -sh {} + 2>/dev/null || true
+          echo "::endgroup::"
 
-      - name: Save the compiler cache
+      - name: Save the compilation cache
         if: steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
-          path: ~/Library/Caches/ccache
-          key: ${{ steps.native-key.outputs.ccache-key }}
+          path: ~/Library/Developer/Xcode/DerivedData/*/CompilationCache.noindex
+          key: ${{ steps.native-key.outputs.cas-key }}
 
       # Saved right after the build, so a later failing flow still leaves
       # the cache for the next run.
