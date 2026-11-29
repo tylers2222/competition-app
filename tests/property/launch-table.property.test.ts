@@ -180,6 +180,9 @@ describe('the route guard reads the same table', () => {
       'photo',
       'health',
       'crew',
+      // A path this app does not know is gated too, so a screen added later
+      // is closed until it is named in the table.
+      'unknown',
     ];
 
     for (const route of guarded) {
@@ -188,6 +191,53 @@ describe('the route guard reads the same table', () => {
 
     expect(allowsRoute({ screen: 'sign-in' }, 'sign-in')).toBe(true);
     expect(allowsRoute({ screen: 'sign-in' }, 'join')).toBe(true);
+    expect(allowsRoute({ screen: 'sign-in' }, 'index')).toBe(true);
+  });
+
+  /**
+   * S2-2, S2-5 and section 6's "joining a second crew": an invitation can
+   * arrive while the person is already in a crew, so screens 2 and 2b stay
+   * reachable from the three screens after a crew is joined. The launch
+   * table still opens on screen 8, because the link is what brings them to
+   * the card.
+   */
+  it('lets a person already in a crew reach a new invitation', () => {
+    const inCrew: readonly Destination[] = [
+      { screen: 'photo' },
+      { screen: 'health' },
+      { screen: 'crew', crewId: 'crew-1' },
+    ];
+
+    for (const destination of inCrew) {
+      expect(allowsRoute(destination, 'invitations')).toBe(true);
+      expect(allowsRoute(destination, 'enter-code')).toBe(true);
+      // S2-8: a link to a crew they are already in opens screen 8 for it.
+      expect(allowsRoute(destination, 'crew')).toBe(true);
+      // The questions are not in that group: a member has a complete
+      // profile, and joining another crew skips them.
+      expect(allowsRoute(destination, 'question')).toBe(false);
+      expect(allowsRoute(destination, 'name')).toBe(false);
+    }
+
+    expect(
+      routeForLaunch({
+        ...FRESH,
+        signedIn: true,
+        hasName: true,
+        inCrew: true,
+        lastCrewId: 'crew-1',
+        photoStepDone: true,
+        healthAsked: true,
+        invitationCount: 1,
+      }),
+    ).toEqual({ screen: 'crew', crewId: 'crew-1' });
+  });
+
+  it('keeps the screens after a crew out of reach before there is one', () => {
+    for (const route of ['photo', 'health', 'crew'] as const) {
+      expect(allowsRoute({ screen: 'invitations' }, route)).toBe(false);
+      expect(allowsRoute({ screen: 'question', step: 'weight' }, route)).toBe(false);
+    }
   });
 
   it('reads a route out of the path a scheme link opens', () => {

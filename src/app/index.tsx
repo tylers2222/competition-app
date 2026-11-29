@@ -6,6 +6,9 @@ import { hrefFor } from '@/lib/model';
 import { readPendingInviteCode } from '@/lib/store';
 import { color } from '@/theme/tokens';
 
+/** Whether this run of the app has already handed a kept invite code over. */
+let delivered = false;
+
 /**
  * The launch table of SPEC section 3, applied. This route holds no UI of its
  * own: it waits for the first load and then sends the person to the screen
@@ -24,11 +27,15 @@ export default function Index() {
 
   // S2-3 with SN-1: a link tapped before signing in is delivered here, once
   // the person is signed in and has a name, so screen N still comes before
-  // the invitation. `/join/{code}` consumes the code and comes back.
-  const pendingCode = readPendingInviteCode();
+  // the invitation. `/join/{code}` keeps the code when its call never
+  // answered, so this hands it over once a run and the next launch retries;
+  // handing it over again in the same run would alert in a circle.
+  const pendingCode = delivered ? null : readPendingInviteCode();
   const waitingOnAccount = destination.screen === 'sign-in' || destination.screen === 'name';
 
   if (pendingCode && !waitingOnAccount) {
+    delivered = true;
+
     return <Redirect href={`/join/${pendingCode}`} />;
   }
 

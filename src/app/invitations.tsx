@@ -10,7 +10,7 @@ import type { Face, InvitationCard } from '@/lib/backend';
 import { crewFullMessage, deadInviteMessage, failureKind, saveFailureMessage } from '@/lib/errors';
 import { friendCount, gameLine } from '@/lib/display';
 import { useFirstRun } from '@/lib/first-run-state';
-import { writePendingJoin } from '@/lib/store';
+import { clearPendingJoin, readPendingJoin, writePendingJoin } from '@/lib/store';
 import { CARD_PADDING, CARD_RADIUS, color, space, text } from '@/theme/tokens';
 
 /** S2-1: the card shows up to 4 faces. */
@@ -130,6 +130,11 @@ export default function Invitations() {
       try {
         // S2-6: the card goes at once, without asking to confirm.
         await backend.declineInvitation(card.openingId);
+
+        // Join was tapped on this card before: the choice goes with it, or
+        // the launch table would reopen the questions for the crew they
+        // just declined, on this launch and every later one.
+        if (readPendingJoin()?.openingId === card.openingId) clearPendingJoin();
         await refresh();
 
         // S2-6: when no cards are left, screen 2b shows. The launch table

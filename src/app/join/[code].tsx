@@ -47,13 +47,13 @@ export default function Join() {
     }
 
     const open = async () => {
-      // One delivery, whatever happens next: the launch route sends a kept
-      // code here, so leaving it behind on a failure would send it here
-      // again, and again. A link that failed is tapped again.
-      clearPendingInviteCode();
-
       try {
         const result = await backend.openInvite(normalized);
+
+        // The code is delivered: whatever the status says, this account has
+        // now been told about it. A call that never answered leaves it on
+        // the phone, so the next launch tries again.
+        clearPendingInviteCode();
 
         if (result.status === 'already_member') {
           // S2-8 and L-3.

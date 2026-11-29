@@ -14,7 +14,7 @@ import {
   saveFailureMessage,
 } from '@/lib/errors';
 import { useFirstRun } from '@/lib/first-run-state';
-import { isProfileComplete, type Goal } from '@/lib/model';
+import { hrefFor, isProfileComplete, type Goal } from '@/lib/model';
 import { clearAnswers, clearPendingJoin, patchAnswers, readAnswers, readPendingJoin } from '@/lib/store';
 import { space } from '@/theme/tokens';
 
@@ -37,10 +37,20 @@ export default function GoalQuestion() {
     const answers = patchAnswers({ goal });
     const pending = readPendingJoin();
 
-    if (!pending || !isProfileComplete(answers)) {
-      // Nothing to join, or an answer went missing. Back through the launch
-      // table, which is the one place that knows where this person belongs.
+    if (!pending) {
+      // Nothing to join. Back through the launch table, which is the one
+      // place that knows where this person belongs.
       router.replace('/');
+
+      return;
+    }
+
+    if (!isProfileComplete(answers)) {
+      // An answer went missing, so there is nothing to save. The launch
+      // table would answer with this screen again and the tap would look
+      // dead, so this goes to the first question; the answers that survived
+      // still show on theirs.
+      router.replace(hrefFor({ screen: 'question', step: 'birth-year' }));
 
       return;
     }

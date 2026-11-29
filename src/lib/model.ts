@@ -176,11 +176,11 @@ export type Route =
   | 'unknown';
 
 export function routeFromPath(path: string): Route {
-  const [, head, ...rest] = path.split('?')[0]!.split('/');
+  const [, head] = path.split('?')[0]!.split('/');
 
   if (!head) return 'index';
 
-  if (head === 'q') return rest[0] ? 'question' : 'unknown';
+  if (head === 'q') return 'question';
 
   if (head === 'join') return 'join';
 
@@ -194,13 +194,21 @@ export function routeFromPath(path: string): Route {
  * a scheme, so `competeonanything://photo` is a way into any screen, and the
  * launch table alone cannot stop it: it only decides where a launch starts.
  *
- * So each answer of the table also says which screens may show. Screens 1 and
- * the invite link are always allowed, because the link has to be read before
- * anything can route on it, and screen 1 signs a person in. Screen 2, 2b and
- * the four questions are one group, because the flow walks forward and back
- * through them while the table's answer stays put.
+ * So each answer of the table also says which screens may show. There are two
+ * groups, because the flow walks around inside each one while the table's
+ * answer stays put: before a crew, and in a crew.
+ *
+ * Screens 2 and 2b are in both. An invitation can arrive at any time, and
+ * S2-2 says a link works from any screen, so a person already in a crew has
+ * to be able to see and join the next one. The questions are not in the
+ * second group: a person in a crew has a complete profile, and joining
+ * another crew skips them (S2-5).
  */
-const BEFORE_CREW: readonly Route[] = ['invitations', 'enter-code', 'question'];
+const INVITATIONS: readonly Route[] = ['invitations', 'enter-code'];
+
+const BEFORE_CREW: readonly Route[] = [...INVITATIONS, 'question'];
+
+const IN_CREW: readonly Route[] = [...INVITATIONS, 'photo', 'health', 'crew'];
 
 const ALLOWED_ROUTES: Record<Destination['screen'], readonly Route[]> = {
   'sign-in': [],
@@ -208,13 +216,19 @@ const ALLOWED_ROUTES: Record<Destination['screen'], readonly Route[]> = {
   invitations: BEFORE_CREW,
   'enter-code': BEFORE_CREW,
   question: BEFORE_CREW,
-  photo: ['photo'],
-  health: ['health'],
-  crew: ['crew'],
+  photo: IN_CREW,
+  health: IN_CREW,
+  crew: IN_CREW,
 };
 
-/** Always reachable: the launch route itself, screen 1, and the invite link. */
-const UNGUARDED: readonly Route[] = ['index', 'sign-in', 'join', 'unknown'];
+/**
+ * Always reachable: the launch route itself, screen 1, and the invite link.
+ *
+ * An unknown path is not here, so a screen added later is gated until it is
+ * named in this table, and a junk scheme link lands the person where they
+ * belong instead of on the not-found screen.
+ */
+const UNGUARDED: readonly Route[] = ['index', 'sign-in', 'join'];
 
 export function allowsRoute(destination: Destination, route: Route): boolean {
   if (UNGUARDED.includes(route)) return true;

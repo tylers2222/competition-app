@@ -97,6 +97,26 @@ export function Ruler({ value, min, max, unit, onChange }: Props) {
     [clamp, firstUnit, onChange],
   );
 
+  /**
+   * S5-3: the value stops at each end of the range, and the scale is built
+   * in whole units, so the last block leaves up to a unit of travel past the
+   * last value. The scroll is pulled back to the value when it settles, so
+   * the pointer cannot sit where the number is not.
+   */
+  const settle = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const raw = firstUnit + event.nativeEvent.contentOffset.x / UNIT_PX;
+
+      if (raw >= min && raw <= max) return;
+
+      listRef.current?.scrollToOffset({
+        offset: (clamp(raw) - firstUnit) * UNIT_PX,
+        animated: true,
+      });
+    },
+    [clamp, firstUnit, max, min],
+  );
+
   /** X-9: VoiceOver's swipe up and down, which has to move the ruler too. */
   const nudge = useCallback(
     (direction: 1 | -1) => {
@@ -138,6 +158,7 @@ export function Ruler({ value, min, max, unit, onChange }: Props) {
         decelerationRate="fast"
         showsHorizontalScrollIndicator={false}
         onScroll={onScroll}
+        onMomentumScrollEnd={settle}
         scrollEventThrottle={16}
         // The control is read as one adjustable element, so the list itself
         // must not also be a VoiceOver stop.
