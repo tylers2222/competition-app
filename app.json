@@ -12,9 +12,12 @@
       "bundleIdentifier": "com.competeonanything.app",
       "supportsTablet": false,
       "usesAppleSignIn": true,
-      "associatedDomains": ["applinks:compete-on-anything.vercel.app"],
+      "associatedDomains": [
+        "applinks:compete-on-anything.vercel.app"
+      ],
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "CIProofB": "1"
       }
     },
     "android": {
@@ -31,7 +34,12 @@
     },
     "plugins": [
       "expo-router",
-      ["expo-status-bar", { "style": "light" }],
+      [
+        "expo-status-bar",
+        {
+          "style": "light"
+        }
+      ],
       "expo-sqlite",
       "expo-localization",
       "expo-apple-authentication",
