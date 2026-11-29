@@ -1,0 +1,12 @@
+appId: ${APP_ID}
+name: No name from Apple
+tags:
+  - onboarding
+---
+- runFlow: subflows/launch-fresh.yaml
+# master today: the app opens on the template home screen.
+- assertVisible: "Open up src/app/index.tsx to start working on your app!"
+- takeScreenshot: 01-first-screen
+# Waits for first-run (see the PR): sign in through a test hook that
+# returns no name, assert screen N asks for a name, type one, continue
+# to screen 2. One takeScreenshot after each screen.
