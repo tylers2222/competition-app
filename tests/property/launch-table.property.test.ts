@@ -1,0 +1,335 @@
+/**
+ * SPEC section 3 gives "where the app opens on each launch" as a table, and
+ * `routeForLaunch` is that table as one pure function. Most of what the build
+ * claims about reopening the app rests on it, so there is a case here for
+ * each row of the spec's table, named by the row.
+ *
+ * The guard of the root layout reads the same table, so its two functions are
+ * checked here too: the table's own answer is always a screen the guard lets
+ * through, or the app would redirect in a circle.
+ */
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+
+import {
+  QUESTION_STEPS,
+  allowsRoute,
+  backDestinationFor,
+  guardFor,
+  hrefFor,
+  loadStatusAfter,
+  loadStatusOnRetry,
+  routeForLaunch,
+  routeFromPath,
+} from '../../src/lib/model';
+import type { Destination, LaunchFacts, LoadStatus, Route } from '../../src/lib/model';
+
+/** A person who has just installed the app. Each case says what differs. */
+const FRESH: LaunchFacts = {
+  signedIn: false,
+  hasName: false,
+  inCrew: false,
+  lastCrewId: null,
+  invitationCount: 0,
+  pendingJoin: null,
+  photoStepDone: false,
+  healthAsked: false,
+};
+
+const PENDING_JOIN = {
+  openingId: 'opening-1',
+  crewId: 'crew-1',
+  crewName: 'The Lads',
+  inviterFirstName: 'Tyler',
+  step: 'weight',
+} as const;
+
+const ROWS: readonly { row: string; facts: LaunchFacts; opens: Destination }[] = [
+  {
+    row: 'Not signed in → screen 1',
+    facts: FRESH,
+    opens: { screen: 'sign-in' },
+  },
+  {
+    row: 'Signed in, and no name is known → screen N',
+    facts: { ...FRESH, signedIn: true, invitationCount: 2 },
+    opens: { screen: 'name' },
+  },
+  {
+    row: 'Signed in, not in a crew, with invitations → screen 2',
+    facts: { ...FRESH, signedIn: true, hasName: true, invitationCount: 1 },
+    opens: { screen: 'invitations' },
+  },
+  {
+    row: 'Signed in, not in a crew, with no invitations → screen 2b',
+    facts: { ...FRESH, signedIn: true, hasName: true },
+    opens: { screen: 'enter-code' },
+  },
+  {
+    row: 'Chose Join, and the answers are not saved yet → the question they left',
+    facts: { ...FRESH, signedIn: true, hasName: true, invitationCount: 1, pendingJoin: PENDING_JOIN },
+    opens: { screen: 'question', step: 'weight' },
+  },
+  {
+    row: 'In a crew, and the photo step was not done → screen P',
+    facts: { ...FRESH, signedIn: true, hasName: true, inCrew: true, lastCrewId: 'crew-1' },
+    opens: { screen: 'photo' },
+  },
+  {
+    row: 'In a crew, the photo step done, and Health not asked → screen 7',
+    facts: {
+      ...FRESH,
+      signedIn: true,
+      hasName: true,
+      inCrew: true,
+      lastCrewId: 'crew-1',
+      photoStepDone: true,
+    },
+    opens: { screen: 'health' },
+  },
+  {
+    row: 'In a crew, the photo step done, and Health asked → screen 8, for the crew joined last',
+    facts: {
+      ...FRESH,
+      signedIn: true,
+      hasName: true,
+      inCrew: true,
+      lastCrewId: 'crew-9',
+      photoStepDone: true,
+      healthAsked: true,
+    },
+    opens: { screen: 'crew', crewId: 'crew-9' },
+  },
+];
+
+describe('the launch table of SPEC section 3', () => {
+  for (const { row, facts, opens } of ROWS) {
+    it(row, () => {
+      expect(routeForLaunch(facts)).toEqual(opens);
+    });
+  }
+
+  /**
+   * The last row of the table. A link is a route of its own, `/join/[code]`,
+   * which opens the invitation and comes back through the table, so what the
+   * table owns is the two states the link passes through: screen 1 first when
+   * signed out, and the invitation on screen 2 once it is on the account.
+   */
+  it('Opened from an invite link, in any state → that invitation on screen 2, after sign-in if needed', () => {
+    expect(routeForLaunch(FRESH)).toEqual({ screen: 'sign-in' });
+
+    expect(
+      routeForLaunch({ ...FRESH, signedIn: true, hasName: true, invitationCount: 1 }),
+    ).toEqual({ screen: 'invitations' });
+
+    // And the link itself is never gated, whatever the state says.
+    expect(allowsRoute({ screen: 'sign-in' }, routeFromPath('/join/K7QM4WTR'))).toBe(true);
+  });
+
+  it('a pending join reopens whichever question they left', () => {
+    for (const step of QUESTION_STEPS) {
+      const facts: LaunchFacts = {
+        ...FRESH,
+        signedIn: true,
+        hasName: true,
+        invitationCount: 1,
+        pendingJoin: { ...PENDING_JOIN, step },
+      };
+
+      expect(routeForLaunch(facts)).toEqual({ screen: 'question', step });
+    }
+  });
+
+  it('signing out is the one row that answers whatever else is true', () => {
+    fc.assert(
+      fc.property(
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        fc.nat({ max: 8 }),
+        (hasName, inCrew, photoStepDone, invitationCount) => {
+          const facts: LaunchFacts = {
+            ...FRESH,
+            hasName,
+            inCrew,
+            photoStepDone,
+            invitationCount,
+            lastCrewId: inCrew ? 'crew-1' : null,
+          };
+
+          expect(routeForLaunch(facts)).toEqual({ screen: 'sign-in' });
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+});
+
+describe('the route guard reads the same table', () => {
+  it('lets through the screen the table names, so a launch cannot loop', () => {
+    const destinations = ROWS.map(({ opens }) => opens);
+
+    for (const destination of destinations) {
+      expect(allowsRoute(destination, routeFromPath(hrefFor(destination)))).toBe(true);
+    }
+  });
+
+  it('S1-1: a signed-out person reaches screen 1 and the invite link, nothing else', () => {
+    const guarded: readonly Route[] = [
+      'name',
+      'invitations',
+      'enter-code',
+      'question',
+      'photo',
+      'health',
+      'crew',
+      // A path this app does not know is gated too, so a screen added later
+      // is closed until it is named in the table.
+      'unknown',
+    ];
+
+    for (const route of guarded) {
+      expect(allowsRoute({ screen: 'sign-in' }, route)).toBe(false);
+    }
+
+    expect(allowsRoute({ screen: 'sign-in' }, 'sign-in')).toBe(true);
+    expect(allowsRoute({ screen: 'sign-in' }, 'join')).toBe(true);
+    expect(allowsRoute({ screen: 'sign-in' }, 'index')).toBe(true);
+  });
+
+  /**
+   * S2-2, S2-5 and section 6's "joining a second crew": an invitation can
+   * arrive while the person is already in a crew, so screens 2 and 2b stay
+   * reachable from the three screens after a crew is joined. The launch
+   * table still opens on screen 8, because the link is what brings them to
+   * the card.
+   */
+  it('lets a person already in a crew reach a new invitation', () => {
+    const inCrew: readonly Destination[] = [
+      { screen: 'photo' },
+      { screen: 'health' },
+      { screen: 'crew', crewId: 'crew-1' },
+    ];
+
+    for (const destination of inCrew) {
+      expect(allowsRoute(destination, 'invitations')).toBe(true);
+      expect(allowsRoute(destination, 'enter-code')).toBe(true);
+      // S2-8: a link to a crew they are already in opens screen 8 for it.
+      expect(allowsRoute(destination, 'crew')).toBe(true);
+      // The questions are not in that group: a member has a complete
+      // profile, and joining another crew skips them.
+      expect(allowsRoute(destination, 'question')).toBe(false);
+      expect(allowsRoute(destination, 'name')).toBe(false);
+    }
+
+    expect(
+      routeForLaunch({
+        ...FRESH,
+        signedIn: true,
+        hasName: true,
+        inCrew: true,
+        lastCrewId: 'crew-1',
+        photoStepDone: true,
+        healthAsked: true,
+        invitationCount: 1,
+      }),
+    ).toEqual({ screen: 'crew', crewId: 'crew-1' });
+  });
+
+  it('keeps the screens after a crew out of reach before there is one', () => {
+    for (const route of ['photo', 'health', 'crew'] as const) {
+      expect(allowsRoute({ screen: 'invitations' }, route)).toBe(false);
+      expect(allowsRoute({ screen: 'question', step: 'weight' }, route)).toBe(false);
+    }
+  });
+
+  it('reads a route out of the path a scheme link opens', () => {
+    expect(routeFromPath('/')).toBe('index');
+    expect(routeFromPath('/q/weight')).toBe('question');
+    expect(routeFromPath('/crew?crewId=crew-1')).toBe('crew');
+    expect(routeFromPath('/join/K7QM4WTR')).toBe('join');
+    expect(routeFromPath('/enter-code')).toBe('enter-code');
+    expect(routeFromPath('/whatever-this-is')).toBe('unknown');
+  });
+
+  it('keeps the questions reachable from each other while a join is pending', () => {
+    for (const step of QUESTION_STEPS) {
+      expect(allowsRoute({ screen: 'question', step }, 'question')).toBe(true);
+      expect(allowsRoute({ screen: 'question', step }, 'invitations')).toBe(true);
+      expect(allowsRoute({ screen: 'question', step }, 'crew')).toBe(false);
+    }
+  });
+});
+
+describe('Back from a question', () => {
+  it('goes to the question before it', () => {
+    expect(backDestinationFor('sex', 0)).toEqual({ screen: 'question', step: 'birth-year' });
+    expect(backDestinationFor('weight', 0)).toEqual({ screen: 'question', step: 'sex' });
+    expect(backDestinationFor('goal', 0)).toEqual({ screen: 'question', step: 'weight' });
+  });
+
+  it('goes from birth year to the screen Join was tapped on', () => {
+    expect(backDestinationFor('birth-year', 2)).toEqual({ screen: 'invitations' });
+    expect(backDestinationFor('birth-year', 0)).toEqual({ screen: 'enter-code' });
+  });
+});
+
+/**
+ * QA round 2, N1 and N2: the launch table is read only after a load has
+ * succeeded. Before that the app knows nothing about the person, and a
+ * signed-in member with no connection must not be asked for their name.
+ */
+describe('nothing routes until a load succeeds', () => {
+  const ALL_ROUTES: readonly Route[] = [
+    'index',
+    'sign-in',
+    'name',
+    'invitations',
+    'enter-code',
+    'question',
+    'photo',
+    'health',
+    'crew',
+    'join',
+    'unknown',
+  ];
+
+  it('makes a failed first load offline, not signed in with no name', () => {
+    expect(loadStatusAfter('loading', 'failed')).toBe('offline');
+    expect(loadStatusAfter('offline', 'failed')).toBe('offline');
+  });
+
+  it('becomes ready on the first load that succeeds, and a retry waits again', () => {
+    expect(loadStatusOnRetry('offline')).toBe('loading');
+    expect(loadStatusAfter('loading', 'loaded')).toBe('ready');
+    expect(loadStatusAfter('offline', 'loaded')).toBe('ready');
+  });
+
+  it('keeps a good load when a later one fails', () => {
+    expect(loadStatusAfter('ready', 'failed')).toBe('ready');
+    expect(loadStatusOnRetry('ready')).toBe('ready');
+  });
+
+  it('covers every guarded route while not ready, whatever the table would say', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<LoadStatus>('loading', 'offline'),
+        fc.constantFrom(...ALL_ROUTES),
+        (status, route) => {
+          const expected = ['index', 'sign-in', 'join'].includes(route) ? 'show' : 'cover';
+
+          // Screen N is what the old code sent an offline member to.
+          expect(guardFor(status, { screen: 'name' }, route)).toBe(expected);
+          expect(guardFor(status, { screen: 'crew', crewId: 'crew-1' }, route)).toBe(expected);
+        },
+      ),
+    );
+  });
+
+  it('once ready, shows what the table allows and redirects the rest', () => {
+    expect(guardFor('ready', { screen: 'name' }, 'name')).toBe('show');
+    expect(guardFor('ready', { screen: 'name' }, 'health')).toBe('redirect');
+    expect(guardFor('ready', { screen: 'sign-in' }, 'sign-in')).toBe('show');
+    expect(guardFor('ready', { screen: 'sign-in' }, 'unknown')).toBe('redirect');
+  });
+});

@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  # Deliberately minimal, and meant to grow a step at a time.
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx tsc --noEmit
+
+  # A broken import, a missing asset or a package that does not resolve shows
+  # up at the EAS build otherwise, which is the slowest place to find it.
+  # JavaScript only: this bundles the app, it does not compile any native
+  # code, so it says nothing about the iOS build (see the pull request).
+  bundle:
+    name: Bundle
+    runs-on: ubuntu-latest
+    env:
+      # The bundle inlines whatever EXPO_PUBLIC_* holds, and nothing here
+      # runs the app, so these are placeholders. They reach nothing.
+      EXPO_PUBLIC_SUPABASE_URL: https://bundle-check.invalid
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: bundle-check
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx expo export --platform ios
+
+  # The rules live in the database, so they are checked against a real one.
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      # supabase/config.toml turns off everything but the database, auth,
+      # the REST API and storage, and `start` applies supabase/migrations.
+      - name: Start Supabase
+        run: supabase start
+
+      - name: Read the local keys
+        run: |
+          set -euo pipefail
+          # These are the well-known local development keys, the same on
+          # every machine, and they reach nothing outside this runner. They
+          # are still masked and never printed, so a future change to this
+          # step cannot start leaking a real one by habit.
+          supabase status -o env > supabase.env
+          set -a
+          . ./supabase.env
+          set +a
+          rm -f supabase.env
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          {
+            echo "SUPABASE_URL=$API_URL"
+            echo "SUPABASE_ANON_KEY=$ANON_KEY"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+            echo "SUPABASE_DB_URL=$DB_URL"
+          } >> "$GITHUB_ENV"
+
+      - run: npm test
+
+      - name: Stop Supabase
+        if: always()
+        run: supabase stop --no-backup
