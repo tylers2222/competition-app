@@ -1,21 +1,43 @@
+import { useCallback } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
+import { router } from 'expo-router';
 
-import { QUESTION_COUNT } from '@/lib/model';
+import { useFirstRun } from '@/lib/first-run-state';
+import { QUESTION_COUNT, backDestinationFor, hrefFor, stepNumber } from '@/lib/model';
+import type { QuestionStep } from '@/lib/model';
 import { MIN_TAP, color, radius, space, text } from '@/theme/tokens';
 
 type StepHeaderProps = {
-  /** 1 to 4. */
-  step: number;
-  onBack: () => void;
+  /** The question this header belongs to: it numbers the bar and aims Back. */
+  step: QuestionStep;
 };
 
 /**
  * Screens 3 to 6: the round back button beside a progress bar of four
  * segments (S3-1). X-4 gives these screens a back button; the screens that
  * have none do not render this.
+ *
+ * Back lives here rather than in each question, so there is one answer to
+ * "where does Back go" and a question added later cannot get it wrong.
  */
-export function StepHeader({ step, onBack }: StepHeaderProps) {
+export function StepHeader({ step }: StepHeaderProps) {
+  const { invitations } = useFirstRun();
+  const current = stepNumber(step);
+
+  const onBack = useCallback(() => {
+    // S4-4, S5-5, S6-6: pop when there is something behind this screen. After
+    // a relaunch the launch table opened this question as the only screen, so
+    // Back names where it goes instead of popping nothing.
+    if (router.canGoBack()) {
+      router.back();
+
+      return;
+    }
+
+    router.replace(hrefFor(backDestinationFor(step, invitations.length)));
+  }, [invitations.length, step]);
+
   return (
     <View style={styles.header}>
       <Pressable
@@ -36,11 +58,11 @@ export function StepHeader({ step, onBack }: StepHeaderProps) {
       <View
         style={styles.progress}
         accessibilityRole="progressbar"
-        accessibilityLabel={`Question ${step} of ${QUESTION_COUNT}`}>
+        accessibilityLabel={`Question ${current} of ${QUESTION_COUNT}`}>
         {Array.from({ length: QUESTION_COUNT }, (_, index) => (
           <View
             key={index}
-            style={[styles.segment, index < step ? styles.segmentOn : styles.segmentOff]}
+            style={[styles.segment, index < current ? styles.segmentOn : styles.segmentOff]}
           />
         ))}
       </View>

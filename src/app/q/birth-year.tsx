@@ -8,7 +8,6 @@ import { PrimaryButton } from '@/components/Buttons';
 import { StepHeader, Title } from '@/components/Header';
 import { Screen } from '@/components/Screen';
 import { birthYears, defaultBirthYear } from '@/lib/age';
-import { stepNumber } from '@/lib/model';
 import { patchAnswers, readAnswers, rememberStep } from '@/lib/store';
 
 /**
@@ -36,7 +35,7 @@ export default function BirthYear() {
         // S3-3: "Continue" is enabled, because the wheel always has a value.
         <PrimaryButton label="Continue" onPress={onContinue} />
       }>
-      <StepHeader step={stepNumber('birth-year')} onBack={() => router.back()} />
+      <StepHeader step="birth-year" />
       <Title title={'What year\nwere you born?'} subtitle="Sets your targets. Only you see it." />
 
       <View style={styles.wheel}>

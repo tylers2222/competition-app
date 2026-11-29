@@ -14,7 +14,7 @@ import {
   saveFailureMessage,
 } from '@/lib/errors';
 import { useFirstRun } from '@/lib/first-run-state';
-import { isProfileComplete, stepNumber, type Goal } from '@/lib/model';
+import { isProfileComplete, type Goal } from '@/lib/model';
 import { clearAnswers, clearPendingJoin, patchAnswers, readAnswers, readPendingJoin } from '@/lib/store';
 import { space } from '@/theme/tokens';
 
@@ -97,7 +97,7 @@ export default function GoalQuestion() {
           />
         </>
       }>
-      <StepHeader step={stepNumber('goal')} onBack={() => router.back()} />
+      <StepHeader step="goal" />
       <Title title="What's your goal?" />
 
       <View style={styles.answers}>

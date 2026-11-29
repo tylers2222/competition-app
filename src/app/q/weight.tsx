@@ -9,7 +9,7 @@ import { PrimaryButton } from '@/components/Buttons';
 import { StepHeader, Title } from '@/components/Header';
 import { Ruler } from '@/components/Ruler';
 import { Screen } from '@/components/Screen';
-import { stepNumber, type WeightUnit } from '@/lib/model';
+import type { WeightUnit } from '@/lib/model';
 import { patchAnswers, readAnswers, readUnit, rememberStep, writeUnit } from '@/lib/store';
 import {
   DEFAULT_KG,
@@ -53,7 +53,7 @@ export default function Weight() {
 
   return (
     <Screen footer={<PrimaryButton label="Continue" onPress={onContinue} />}>
-      <StepHeader step={stepNumber('weight')} onBack={() => router.back()} />
+      <StepHeader step="weight" />
       <Title title="What do you weigh?" subtitle="Sets your food target." />
 
       <View style={styles.middle}>

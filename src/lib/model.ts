@@ -108,6 +108,27 @@ export function routeForLaunch(facts: LaunchFacts): Destination {
     : { screen: 'enter-code' };
 }
 
+/**
+ * Where Back goes from a question when there is nothing on the stack to pop.
+ *
+ * S4-4, S5-5 and S6-6 give every question a Back. On a relaunch the launch
+ * table opens the question they left as the only screen, so Back has to name
+ * the screen it goes to rather than pop one. Birth year goes back to screen 2
+ * or 2b, where Join was tapped, which is what lets S2-4 choose another crew.
+ */
+export function backDestinationFor(
+  step: QuestionStep,
+  invitationCount: number,
+): Destination {
+  const index = QUESTION_STEPS.indexOf(step);
+
+  if (index <= 0) {
+    return invitationCount > 0 ? { screen: 'invitations' } : { screen: 'enter-code' };
+  }
+
+  return { screen: 'question', step: QUESTION_STEPS[index - 1]! };
+}
+
 /** The route each destination maps to, kept beside the table it serves. */
 export function hrefFor(destination: Destination): string {
   switch (destination.screen) {
@@ -128,6 +149,70 @@ export function hrefFor(destination: Destination): string {
     case 'crew':
       return `/crew?crewId=${encodeURIComponent(destination.crewId)}`;
   }
+}
+
+/**
+ * The screens of the flow, named from a path so the guard below can decide
+ * about any route the app can be opened on, including a scheme link.
+ */
+export type Route =
+  | 'index'
+  | 'sign-in'
+  | 'name'
+  | 'invitations'
+  | 'enter-code'
+  | 'question'
+  | 'photo'
+  | 'health'
+  | 'crew'
+  | 'join'
+  | 'unknown';
+
+export function routeFromPath(path: string): Route {
+  const [, head, ...rest] = path.split('?')[0]!.split('/');
+
+  if (!head) return 'index';
+
+  if (head === 'q') return rest[0] ? 'question' : 'unknown';
+
+  if (head === 'join') return 'join';
+
+  const known: readonly Route[] = ['sign-in', 'name', 'invitations', 'enter-code', 'photo', 'health', 'crew'];
+
+  return known.find(route => route === head) ?? 'unknown';
+}
+
+/**
+ * S1-1: a signed-out person sees screen 1 and nothing else. The app registers
+ * a scheme, so `competeonanything://photo` is a way into any screen, and the
+ * launch table alone cannot stop it: it only decides where a launch starts.
+ *
+ * So each answer of the table also says which screens may show. Screens 1 and
+ * the invite link are always allowed, because the link has to be read before
+ * anything can route on it, and screen 1 signs a person in. Screen 2, 2b and
+ * the four questions are one group, because the flow walks forward and back
+ * through them while the table's answer stays put.
+ */
+const BEFORE_CREW: readonly Route[] = ['invitations', 'enter-code', 'question'];
+
+const ALLOWED_ROUTES: Record<Destination['screen'], readonly Route[]> = {
+  'sign-in': [],
+  name: ['name'],
+  invitations: BEFORE_CREW,
+  'enter-code': BEFORE_CREW,
+  question: BEFORE_CREW,
+  photo: ['photo'],
+  health: ['health'],
+  crew: ['crew'],
+};
+
+/** Always reachable: the launch route itself, screen 1, and the invite link. */
+const UNGUARDED: readonly Route[] = ['index', 'sign-in', 'join', 'unknown'];
+
+export function allowsRoute(destination: Destination, route: Route): boolean {
+  if (UNGUARDED.includes(route)) return true;
+
+  return ALLOWED_ROUTES[destination.screen].includes(route);
 }
 
 /** True when all four answers are in, so screens 3 to 6 are skipped. */

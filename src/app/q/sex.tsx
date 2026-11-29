@@ -6,7 +6,7 @@ import { PrimaryButton } from '@/components/Buttons';
 import { Choice } from '@/components/Choice';
 import { StepHeader, Title } from '@/components/Header';
 import { Screen } from '@/components/Screen';
-import { stepNumber, type Sex } from '@/lib/model';
+import type { Sex } from '@/lib/model';
 import { patchAnswers, readAnswers, rememberStep } from '@/lib/store';
 import { space } from '@/theme/tokens';
 
@@ -28,7 +28,7 @@ export default function SexQuestion() {
         // S4-2: no answer is chosen on first view, so Continue is disabled.
         <PrimaryButton label="Continue" onPress={onContinue} disabled={!sex} />
       }>
-      <StepHeader step={stepNumber('sex')} onBack={() => router.back()} />
+      <StepHeader step="sex" />
       <Title title="What's your sex?" subtitle="Targets differ by sex." />
 
       <View style={styles.answers}>
