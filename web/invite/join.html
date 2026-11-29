@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <title>You're invited to a crew on Compete on Anything</title>
+    <meta
+      name="description"
+      content="Someone invited you to their crew on Compete on Anything. Get the app, then open your invite link again." />
+    <!-- W-2: the page cannot tell who opened it, so it must not be indexed
+         or previewed as if it knew. -->
+    <meta name="robots" content="noindex" />
+    <style>
+      :root {
+        /* The frame's tokens, so the page a friend sees before the app
+           looks like the app. */
+        --ground: #000000;
+        --cell: #1c1c1e;
+        --label: #ffffff;
+        --label-2: #a1a1a8;
+        --tint: #ffd60a;
+        --on-tint: #1a1500;
+      }
+      * {
+        margin: 0;
+        box-sizing: border-box;
+      }
+      body {
+        min-height: 100svh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: var(--ground);
+        color: var(--label);
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      main {
+        width: 100%;
+        max-width: 380px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      h1 {
+        font-size: 34px;
+        line-height: 1.1;
+        font-weight: 700;
+        letter-spacing: -0.8px;
+      }
+      p {
+        font-size: 17px;
+        line-height: 1.45;
+        color: var(--label-2);
+      }
+      .code {
+        display: block;
+        margin-top: 10px;
+        padding: 16px;
+        border-radius: 14px;
+        background: var(--cell);
+        color: var(--label);
+        font-size: 24px;
+        font-weight: 600;
+        letter-spacing: 4px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+      .code[hidden] {
+        display: none;
+      }
+      a.button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 52px;
+        border-radius: 999px;
+        background: var(--tint);
+        color: var(--on-tint);
+        font-size: 17px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      footer {
+        font-size: 13px;
+        color: var(--label-2);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>You're invited to a crew on Compete on Anything</h1>
+
+      <!-- W-1: a link to get the app. The first release goes to the group
+           through TestFlight, so this is the TestFlight invitation. -->
+      <a class="button" id="get-app" href="https://testflight.apple.com/join/REPLACE_ME"
+        >Get the app</a
+      >
+
+      <p>
+        Then tap your invite link again, or enter this code in the app:
+        <strong class="code" id="code" hidden></strong>
+      </p>
+
+      <footer>
+        Sleep, training, food. One board.
+      </footer>
+    </main>
+
+    <script>
+      // The code comes from the address, which is all this page knows.
+      // W-2: it shows no crew name and no people, because it cannot look
+      // either up without telling the server who opened the link.
+      (function () {
+        var ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+        var last = window.location.pathname.split('/').filter(Boolean).pop() || '';
+        var code = '';
+        var upper = last.toUpperCase();
+        for (var i = 0; i < upper.length && code.length < 8; i++) {
+          if (ALPHABET.indexOf(upper[i]) !== -1) code += upper[i];
+        }
+        if (code.length === 8) {
+          var element = document.getElementById('code');
+          element.textContent = code.slice(0, 4) + '-' + code.slice(4);
+          element.hidden = false;
+        }
+      })();
+    </script>
+  </body>
+</html>
