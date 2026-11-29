@@ -18,10 +18,17 @@ import { GUTTER, color, space, text } from '@/theme/tokens';
  */
 export default function SignIn() {
   const insets = useSafeAreaInsets();
-  const { refresh } = useFirstRun();
+  const { refresh, status, signedIn } = useFirstRun();
   const [busy, setBusy] = useState(false);
   const [available, setAvailable] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // QA round 3, R1: screen 1 is outside the guard, so a member who reached it
+  // while the load could not tell (no connection) is sent on once a load says
+  // they are signed in. Not while their own tap is running: that routes itself.
+  useEffect(() => {
+    if (!busy && status === 'ready' && signedIn) router.replace('/');
+  }, [busy, status, signedIn]);
 
   useEffect(() => {
     void AppleAuthentication.isAvailableAsync().then(setAvailable).catch(() => setAvailable(false));

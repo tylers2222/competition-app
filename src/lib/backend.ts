@@ -18,6 +18,7 @@ import type { Database } from './database.types';
 import { parseCallStatus } from './errors';
 import type { CallStatus } from './errors';
 import type { ProfileAnswers } from './model';
+import { signedInUserIdFrom } from './session';
 import { sessionStorage } from './store';
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
@@ -102,9 +103,8 @@ export function onAuthChange(listener: (signedIn: boolean) => void): () => void 
 }
 
 export async function getSignedInUserId(): Promise<string | null> {
-  const { data } = await supabase.auth.getSession();
-
-  return data.session?.user.id ?? null;
+  // QA round 3, R1: an expired token that cannot be refreshed offline throws.
+  return signedInUserIdFrom(await supabase.auth.getSession());
 }
 
 /**
