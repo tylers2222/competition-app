@@ -55,7 +55,7 @@ file_size_limit = "2MiB"
 [studio]
 enabled = false
 
-[inbucket]
+[local_smtp]
 enabled = false
 
 [realtime]
