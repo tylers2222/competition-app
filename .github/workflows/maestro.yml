@@ -129,7 +129,7 @@ jobs:
         if: steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v5
         with:
-          path: ~/Library/Developer/Xcode/DerivedData/*/CompilationCache.noindex
+          path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
           key: ${{ steps.native-key.outputs.cas-key }}
           restore-keys: ${{ steps.native-key.outputs.cas-prefix }}
 
@@ -143,8 +143,8 @@ jobs:
             'CLANG_ENABLE_COMPILE_CACHE = YES' \
             'SWIFT_ENABLE_COMPILE_CACHE = YES' > "$XCCONFIG"
           export XCODE_XCCONFIG_FILE="$XCCONFIG"
-          ls -d ~/Library/Developer/Xcode/DerivedData/*/CompilationCache.noindex 2>/dev/null \
-            && du -sh ~/Library/Developer/Xcode/DerivedData/*/CompilationCache.noindex || echo "No compilation cache restored"
+          ls -d ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex 2>/dev/null \
+            && du -sh ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex || echo "No compilation cache restored"
           npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
           echo "::group::Compilation cache after the build"
           find ~/Library/Developer/Xcode/DerivedData ios/build -maxdepth 3 -iname '*CompilationCache*' -exec du -sh {} + 2>/dev/null || true
@@ -154,7 +154,7 @@ jobs:
         if: steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
-          path: ~/Library/Developer/Xcode/DerivedData/*/CompilationCache.noindex
+          path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
           key: ${{ steps.native-key.outputs.cas-key }}
 
       # Saved right after the build, so a later failing flow still leaves
