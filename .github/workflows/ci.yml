@@ -22,6 +22,30 @@ jobs:
 
       - run: npx tsc --noEmit
 
+  # A broken import, a missing asset or a package that does not resolve shows
+  # up at the EAS build otherwise, which is the slowest place to find it.
+  # JavaScript only: this bundles the app, it does not compile any native
+  # code, so it says nothing about the iOS build (see the pull request).
+  bundle:
+    name: Bundle
+    runs-on: ubuntu-latest
+    env:
+      # The bundle inlines whatever EXPO_PUBLIC_* holds, and nothing here
+      # runs the app, so these are placeholders. They reach nothing.
+      EXPO_PUBLIC_SUPABASE_URL: https://bundle-check.invalid
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: bundle-check
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx expo export --platform ios
+
   # The rules live in the database, so they are checked against a real one.
   tests:
     name: Tests
