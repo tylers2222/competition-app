@@ -48,27 +48,35 @@ type TextProps = {
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  /** X-6: the text button that started the wait spins where its label was. */
+  busy?: boolean;
   tone?: 'tint' | 'muted';
 };
 
 /** The frame's "Decline", "Enter a code", "Choose a photo", "Not now". */
-export function TextButton({ label, onPress, disabled, tone = 'tint' }: TextProps) {
+export function TextButton({ label, onPress, disabled, busy, tone = 'tint' }: TextProps) {
+  const inactive = disabled || busy;
+
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: Boolean(disabled) }}
-      disabled={disabled}
+      accessibilityState={{ disabled: Boolean(inactive), busy: Boolean(busy) }}
+      disabled={inactive}
       onPress={onPress}
-      style={({ pressed }) => [styles.text, pressed && styles.pressed]}>
-      <Text
-        style={[
-          styles.textLabel,
-          tone === 'muted' && styles.textLabelMuted,
-          disabled && styles.textLabelDisabled,
-        ]}>
-        {label}
-      </Text>
+      style={({ pressed }) => [styles.text, pressed && !inactive && styles.pressed]}>
+      {busy ? (
+        <ActivityIndicator color={tone === 'muted' ? color.label2 : color.tint} />
+      ) : (
+        <Text
+          style={[
+            styles.textLabel,
+            tone === 'muted' && styles.textLabelMuted,
+            inactive && styles.textLabelDisabled,
+          ]}>
+          {label}
+        </Text>
+      )}
     </Pressable>
   );
 }

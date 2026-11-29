@@ -41,20 +41,29 @@ export function isHealthAvailable(): boolean {
 }
 
 /**
+ * What came of asking. A refusal is not one of these: Apple does not tell an
+ * app whether a read was granted, and a refused type looks exactly like a
+ * type with no data (S7-4). That is why the account column means "asked".
+ *
+ * `failed` is the sheet never opening, which is not the same as asking. S7-5
+ * stores the time the request finished, so an account that was never asked
+ * must not be marked, or it is never asked again.
+ */
+export type HealthRequest = 'asked' | 'unavailable' | 'failed';
+
+/**
  * S7-4: whatever the person allows or turns off, closing the sheet goes to
  * screen 8 with no message and no second request. So this resolves either
  * way and never reports a refusal.
- *
- * It could not report one honestly in any case: Apple does not tell an app
- * whether a read was granted. A refused type looks exactly like a type with
- * no data, which is why the account column means "asked", not "allowed".
  */
-export async function requestHealthAccess(): Promise<void> {
-  if (!isHealthAvailable()) return;
+export async function requestHealthAccess(): Promise<HealthRequest> {
+  if (!isHealthAvailable()) return 'unavailable';
 
   try {
     await requestAuthorization({ toRead: HEALTH_READ_TYPES });
+
+    return 'asked';
   } catch {
-    // The sheet failing to open must not strand the person on screen 7.
+    return 'failed';
   }
 }

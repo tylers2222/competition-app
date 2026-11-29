@@ -30,6 +30,7 @@ export function Choice({ label, caption, icon, selected, onPress }: Props) {
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,
+        icon ? styles.rowWithIcon : null,
         selected ? styles.rowSelected : styles.rowPlain,
         pressed && styles.pressed,
       ]}>
@@ -37,8 +38,8 @@ export function Choice({ label, caption, icon, selected, onPress }: Props) {
         <View style={[styles.icon, selected && styles.iconSelected]}>
           <SymbolView
             name={icon}
-            size={20}
-            tintColor={selected ? color.tint : color.label}
+            size={22}
+            tintColor={selected ? color.onTint : color.label}
             fallback={<View />}
           />
         </View>
@@ -69,11 +70,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.x3,
-    minHeight: 68,
+    // The frame's rows, and the taller row an icon sits in.
+    minHeight: 72,
     paddingHorizontal: space.x4,
     paddingVertical: space.x3,
     borderRadius: radius.cell,
     borderWidth: 1.5,
+  },
+  rowWithIcon: {
+    minHeight: 88,
   },
   rowPlain: {
     backgroundColor: color.cell,
@@ -89,15 +94,16 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
   icon: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.md,
+    // The frame's 48 pt circle, which turns solid yellow when chosen.
+    width: 48,
+    height: 48,
+    borderRadius: radius.capsule,
     backgroundColor: color.raised,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconSelected: {
-    backgroundColor: 'rgba(255, 214, 10, 0.16)',
+    backgroundColor: color.tint,
   },
   labels: {
     flex: 1,

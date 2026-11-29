@@ -29,6 +29,10 @@ const styles = StyleSheet.create({
     fontSize: text.title2,
   },
   code: {
+    // The frame draws the code field taller, rounder and larger than a name.
+    minHeight: 72,
+    borderRadius: radius.cell,
+    fontSize: 26,
     textAlign: 'center',
     letterSpacing: 4,
     fontWeight: '600',

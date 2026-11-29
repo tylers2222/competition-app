@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
@@ -79,16 +79,24 @@ export default function SignIn() {
           {error ? <Text style={styles.error}>{error}</Text> : null}
 
           {available ? (
-            <AppleAuthentication.AppleAuthenticationButton
-              // S1-3: Apple's own button, white, labelled "Continue with Apple".
-              buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-              buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
-              cornerRadius={BUTTON_HEIGHT / 2}
-              style={[styles.appleButton, busy && styles.appleButtonBusy]}
-              onPress={() => {
-                if (!busy) void onPress();
-              }}
-            />
+            <View style={styles.appleSlot}>
+              <AppleAuthentication.AppleAuthenticationButton
+                // S1-3: Apple's own button, white, labelled "Continue with Apple".
+                buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+                buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+                cornerRadius={BUTTON_HEIGHT / 2}
+                style={[styles.appleButton, busy && styles.appleButtonBusy]}
+                onPress={() => {
+                  if (!busy) void onPress();
+                }}
+              />
+              {/* X-6: Apple draws the button, so the wait is drawn over it. */}
+              {busy ? (
+                <View style={[StyleSheet.absoluteFill, styles.appleBusyOverlay]}>
+                  <ActivityIndicator color={color.ground} />
+                </View>
+              ) : null}
+            </View>
           ) : (
             <Text style={styles.error}>Sign in with Apple is not available on this device.</Text>
           )}
@@ -122,20 +130,29 @@ const styles = StyleSheet.create({
   },
   headline: {
     color: color.label,
-    fontSize: text.large,
-    fontWeight: '700',
+    // The frame's own size and weight, bigger than a question's title.
+    fontSize: 42,
+    fontWeight: '800',
     letterSpacing: -0.8,
-    lineHeight: 40,
+    lineHeight: 46,
   },
   strap: {
-    color: color.label2,
+    // White at 80%, which the frame uses over the photo.
+    color: 'rgba(255, 255, 255, 0.8)',
     fontSize: text.body,
     marginBottom: space.x2,
+  },
+  appleSlot: {
+    height: BUTTON_HEIGHT,
   },
   appleButton: {
     // The native button draws nothing without an explicit size.
     width: '100%',
     height: BUTTON_HEIGHT,
+  },
+  appleBusyOverlay: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   appleButtonBusy: {
     // X-6: the button that started the wait cannot be tapped again.

@@ -8,7 +8,7 @@ import { PrimaryButton } from '@/components/Buttons';
 import { ErrorText, Title } from '@/components/Header';
 import { Screen } from '@/components/Screen';
 import * as backend from '@/lib/backend';
-import { failureKind, saveFailureMessage } from '@/lib/errors';
+import { MESSAGES, failureKind, saveFailureMessage } from '@/lib/errors';
 import { useFirstRun } from '@/lib/first-run-state';
 import { requestHealthAccess } from '@/lib/health';
 import { color, radius, space, text } from '@/theme/tokens';
@@ -38,10 +38,19 @@ export default function Health() {
     setError(null);
 
     try {
-      // S7-2 and S7-6. requestHealthAccess returns without a sheet when the
-      // phone cannot use Health, and S7-4 means it never reports a refusal,
-      // so there is one path out of here either way.
-      await requestHealthAccess();
+      // S7-2 and S7-6. The request answers without a sheet when the phone
+      // cannot use Health, and S7-4 means it never reports a refusal.
+      const outcome = await requestHealthAccess();
+
+      // The sheet never opened, so this account has not been asked. Marking
+      // it would mean never asking again, so the screen stays and Continue
+      // tries again (S7-5).
+      if (outcome === 'failed') {
+        setError(MESSAGES.somethingWentWrong);
+
+        return;
+      }
+
       await backend.markHealthAsked();
       await refresh();
       router.replace('/');

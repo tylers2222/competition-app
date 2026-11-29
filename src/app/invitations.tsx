@@ -17,6 +17,15 @@ import { CARD_PADDING, CARD_RADIUS, color, space, text } from '@/theme/tokens';
 const MAX_FACES = 4;
 
 /**
+ * X-6: one call is out at a time, and the card that started it says so. Which
+ * action is waiting decides where the spinner goes, so both are held.
+ */
+type Waiting = {
+  openingId: string;
+  action: 'join' | 'decline';
+};
+
+/**
  * Screen 2. The invitations on the account, newest first.
  *
  * S2-10: no back button and no swipe back, which the root navigator already
@@ -26,7 +35,7 @@ export default function Invitations() {
   const { invitations, refresh } = useFirstRun();
   const [faces, setFaces] = useState<Record<string, Face[]>>({});
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState<Waiting | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,7 +73,7 @@ export default function Invitations() {
 
   const onJoin = useCallback(
     async (card: InvitationCard) => {
-      setBusyId(card.openingId);
+      setWaiting({ openingId: card.openingId, action: 'join' });
 
       try {
         const complete = await backend.hasCompleteProfile();
@@ -108,7 +117,7 @@ export default function Invitations() {
       } catch (caught) {
         Alert.alert(saveFailureMessage(failureKind(caught)));
       } finally {
-        setBusyId(null);
+        setWaiting(null);
       }
     },
     [refresh],
@@ -116,7 +125,7 @@ export default function Invitations() {
 
   const onDecline = useCallback(
     async (card: InvitationCard) => {
-      setBusyId(card.openingId);
+      setWaiting({ openingId: card.openingId, action: 'decline' });
 
       try {
         // S2-6: the card goes at once, without asking to confirm.
@@ -129,7 +138,7 @@ export default function Invitations() {
       } catch (caught) {
         Alert.alert(saveFailureMessage(failureKind(caught)));
       } finally {
-        setBusyId(null);
+        setWaiting(null);
       }
     },
     [invitations.length, refresh],
@@ -140,7 +149,11 @@ export default function Invitations() {
       footer={
         // S2-7: opens the code entry of screen 2b, which has a back button
         // because it was pushed rather than replaced.
-        <TextButton label="Enter a code" onPress={() => router.push('/enter-code')} />
+        <TextButton
+          label="Enter a code"
+          onPress={() => router.push('/enter-code')}
+          disabled={waiting !== null}
+        />
       }>
       <Text style={styles.heading} accessibilityRole="header">
         Invitations
@@ -148,6 +161,12 @@ export default function Invitations() {
 
       <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
         {invitations.map(card => {
+          const joining = waiting?.action === 'join' && waiting.openingId === card.openingId;
+          const declining = waiting?.action === 'decline' && waiting.openingId === card.openingId;
+          // Another card's call is out: this one waits its turn rather than
+          // starting a second join.
+          const elsewhere = waiting !== null && waiting.openingId !== card.openingId;
+
           const crewFaces = (faces[card.crewId] ?? []).slice(0, MAX_FACES).map(face => ({
             userId: face.userId,
             firstName: face.firstName,
@@ -175,9 +194,15 @@ export default function Invitations() {
                 <PrimaryButton
                   label="Join"
                   onPress={() => void onJoin(card)}
-                  busy={busyId === card.openingId}
+                  busy={joining}
+                  disabled={declining || elsewhere}
                 />
-                <TextButton label="Decline" onPress={() => void onDecline(card)} />
+                <TextButton
+                  label="Decline"
+                  onPress={() => void onDecline(card)}
+                  busy={declining}
+                  disabled={joining || elsewhere}
+                />
               </View>
             </View>
           );
