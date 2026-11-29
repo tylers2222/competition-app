@@ -1,0 +1,87 @@
+name: Maestro
+
+# macOS minutes cost about 10x Linux, so this job runs only when a PR
+# touches app code, native config, the Maestro flows or this file.
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "assets/**"
+      - "app.json"
+      - ".maestro/**"
+      - ".github/workflows/maestro.yml"
+
+concurrency:
+  group: maestro-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  maestro-ios:
+    # Standard GitHub-hosted arm64 runner: free on a public repo.
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      CI: "1"
+      # app.json has no ios.bundleIdentifier yet. The real one is a product
+      # decision, so CI sets a throwaway id on the runner only.
+      APP_ID: dev.competition.app.ci
+      MAESTRO_VERSION: 2.12.1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Set the CI bundle id
+        run: |
+          jq --arg id "$APP_ID" '.expo.ios.bundleIdentifier //= $id' app.json > app.json.tmp
+          mv app.json.tmp app.json
+          echo "APP_ID=$(jq -r '.expo.ios.bundleIdentifier' app.json)" >> "$GITHUB_ENV"
+
+      - name: Build a Release app for the iOS Simulator
+        run: npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
+
+      - name: Boot a simulator and install the app
+        run: |
+          UDID=$(xcrun simctl list devices available -j \
+            | jq -r '[.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name | test("^iPhone"))] | last | .udid')
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/*.app
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Run the Maestro flows
+        run: |
+          maestro --version
+          maestro --device "$UDID" test .maestro \
+            -e APP_ID="$APP_ID" \
+            --test-output-dir maestro-output \
+            --format junit --output maestro-output/report.xml
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: maestro-output/**/*.png
+          if-no-files-found: warn
+
+      - name: Upload Maestro logs and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maestro-logs
+          path: |
+            maestro-output
+            !maestro-output/**/*.png
+          if-no-files-found: ignore
