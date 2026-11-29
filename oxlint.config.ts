@@ -17,6 +17,7 @@ export default defineConfig({
   ],
   jsPlugins: [
     { name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
+    { name: "test-policy", specifier: "./tools/oxlint/test-policy/index.ts" },
   ],
   rules: {
     "oxc/no-accumulating-spread": "error",
@@ -38,5 +39,8 @@ export default defineConfig({
     "anti-slop/no-widen-then-assert": "error",
     "anti-slop/require-readable-spacing": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error",
+    "test-policy/no-mock-functions": "error",
+    "test-policy/no-mocking-libraries": "error",
+    "test-policy/test-file-location": "error",
   },
 });
