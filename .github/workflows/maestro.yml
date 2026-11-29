@@ -240,7 +240,8 @@ jobs:
           if (!Array.isArray(map.sourcesContent)) fail('the source map has no sourcesContent');
           const inMap = new Map();
           map.sources.forEach((s, i) => {
-            const rel = path.relative(process.cwd(), path.resolve(s));
+            // Metro names sources from the project root, as /src/app/x.tsx.
+            const rel = s.replace(/^\//, '');
             if (rel.startsWith('src/')) inMap.set(rel, map.sourcesContent[i]);
           });
           if (inMap.size === 0) {
