@@ -4,8 +4,9 @@ name: Maestro
 # touches app code, native config, dependencies, the Maestro flows or this
 # file. package.json and package-lock.json are in the list because a
 # dependency change can change the native build (see the cache below).
-# The push to master runs seed the native build cache: a PR can restore a
-# cache saved on master, but not one saved on another PR.
+# The push to master runs seed the native build cache and the compilation
+# cache: a PR can restore a cache saved on master, but not one saved on
+# another PR.
 on:
   pull_request:
     paths: &paths
@@ -105,6 +106,30 @@ jobs:
           path: build
           key: ${{ steps.native-key.outputs.key }}
 
+      # A PR restores its compilation cache from master (it cannot read
+      # another PR's), so master keeps a store for its current fingerprint:
+      # a master run builds when the store is missing, even when the app
+      # cache hits. lookup-only checks the key without downloading 1+ GB.
+      - name: Look up master's compilation cache
+        id: master-cas
+        if: github.event_name == 'push'
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
+          key: ${{ steps.native-key.outputs.cas-key }}
+          lookup-only: true
+
+      # Build on an app-cache miss, or on master when its store is missing.
+      # A PR hit skips the build as before.
+      - name: Decide whether to build
+        id: build
+        run: |
+          NEEDED=false
+          if [ "${{ steps.native-cache.outputs.cache-hit }}" != true ]; then NEEDED=true; fi
+          if [ "${{ github.event_name }}" = push ] && [ "${{ steps.master-cas.outputs.cache-hit }}" != true ]; then NEEDED=true; fi
+          echo "Build the native app: $NEEDED"
+          echo "needed=$NEEDED" >> "$GITHUB_OUTPUT"
+
       # On a miss the app is built from this commit's native inputs. Most of
       # that time is clang compiling the pods that ship as source (RNScreens,
       # Reanimated, Worklets and more). Xcode 26's compilation cache keeps
@@ -116,7 +141,7 @@ jobs:
       # (ccache did not work here: on Xcode 26 clang never went through
       # React Native's ccache wrapper, runs 46239368818 and 46310602349.)
       - name: Restore the compilation cache
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.build.outputs.needed == 'true'
         uses: actions/cache/restore@v5
         with:
           path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
@@ -124,8 +149,11 @@ jobs:
           restore-keys: ${{ steps.native-key.outputs.cas-prefix }}
 
       - name: Build a Release app for the iOS Simulator
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.build.outputs.needed == 'true'
         run: |
+          # On a master app-cache hit the restored app is replaced by this
+          # build of the same fingerprint.
+          rm -rf build
           # xcodebuild applies this file on top of every target's settings.
           XCCONFIG="$RUNNER_TEMP/compile-cache.xcconfig"
           printf '%s\n' \
@@ -143,8 +171,10 @@ jobs:
           find ~/Library/Developer/Xcode/DerivedData ios/build -maxdepth 3 -iname '*CompilationCache*' -exec du -sh {} + 2>/dev/null || true
           echo "::endgroup::"
 
+      # Saved on master only. Each store is about 1.1 GB and the repo's
+      # caches are near the 10 GB limit; PRs restore master's store.
       - name: Save the compilation cache
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && steps.master-cas.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex

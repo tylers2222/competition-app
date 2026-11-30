@@ -49,6 +49,7 @@ Verified facts about the libraries and tools in this app. One heading per librar
 ## actions/cache
 
 - `actions/cache/restore` outputs `cache-hit` (exact key match). A PR can restore caches saved on the default branch, not caches from other PRs, so the Maestro workflow also runs on push to master. Source: https://github.com/actions/cache and restore/README.md (29 Nov 2026).
+- `actions/cache/restore@v5` has `lookup-only: true`: it sets `cache-hit` for the exact key without downloading the cache. `actions/cache/save` with a key that already exists only warns; check `cache-hit` first to skip it. Source: https://github.com/actions/cache/blob/v5/restore/action.yml and save/README.md (30 Nov 2026).
 
 ## Maestro CLI (continued)
 
