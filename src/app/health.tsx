@@ -21,7 +21,7 @@ import { color, radius, space, text } from '@/theme/tokens';
  */
 const ROWS: { label: string; counts: string; icon: SFSymbol; tint: string }[] = [
   { label: 'Sleep', counts: 'Time spent asleep', icon: 'bed.double.fill', tint: color.sleep },
-  { label: 'Steps', counts: 'Daily steps', icon: 'figure.walk', tint: color.steps },
+  { label: 'Steps', counts: 'Steps each day', icon: 'figure.walk', tint: color.steps },
   { label: 'Workout', counts: 'Gym and runs', icon: 'dumbbell.fill', tint: color.workout },
   { label: 'Food', counts: 'From your food app', icon: 'fork.knife', tint: color.food },
 ];
