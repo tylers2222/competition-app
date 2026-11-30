@@ -95,3 +95,13 @@ Read from the published package (`lib/typescript/**`, `ios/*.swift`) for `@kings
 - Xcode's own compilation cache works: set `COMPILATION_CACHE_ENABLE_CACHING = YES`, `CLANG_ENABLE_COMPILE_CACHE = YES`, `SWIFT_ENABLE_COMPILE_CACHE = YES` in a file named by `XCODE_XCCONFIG_FILE`. The store is `~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex` (about 2.5 GB for this app). Restoring the store from an older fingerprint cut a one-module native build from 34m21s to 9m35s. Source: runs 46322594244, 46326526614 (30 Nov 2026).
 - Swift compile caching stays off for ReactNativeHealthkit, ReactNativeHealthkitCore and NitroModules ("swift compiler caching requires explicit module build"); setting `SWIFT_ENABLE_EXPLICIT_MODULES = YES` in the same xcconfig builds fine but does not change that. Source: runs 46339606840, 46341871435 (30 Nov 2026).
 - Caching `~/Library/Caches/CocoaPods` cuts pod downloads 77 s to 27 s, but restore + save cost about the same, so the Maestro job does not use it. Source: run 46341871435 (30 Nov 2026).
+
+## Vitest (3.2.7)
+
+- `vitest related <files>` and `--changed <ref>` pick a test when it, or a file it reaches by static or dynamic `import` through Vite's transform, is in the list. A dependency that does not exist on disk is skipped silently, so a deleted source file selects no test; the impact script runs everything then. Source: `filterTestsBySource` and `getTestDependencies` in `vitest/dist/chunks/cli-api.*.js` of 3.2.7; https://vitest.dev/guide/cli.html#vitest-related (30 Nov 2026).
+- A changed file matching `forceRerunTriggers` (default `**/package.json/**`, `**/vitest.config.*/**`, `**/vite.config.*/**`) selects every test. Source: same function, and https://vitest.dev/config/#forcereruntriggers (30 Nov 2026).
+- The same selection is reachable without running tests: `createVitest('test', { related: files, run: true, watch: false })` from `vitest/node`, then `getRelevantTestSpecifications()`. `vitest list --filesOnly` also calls it, but the `list` command takes `--changed` and not a file list. Source: the 3.2.7 CLI and node API source, tried on this repo (30 Nov 2026).
+
+## Maestro CLI (test impact)
+
+- `maestro test` takes one or more flow files or folders (`<flowFiles>...`). A folder runs the flow files at its top level, so `.maestro/subflows/` is not run on its own. Source: https://docs.maestro.dev/maestro-cli/maestro-cli-commands-and-options.md (30 Nov 2026).

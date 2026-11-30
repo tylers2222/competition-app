@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [master]
+  # The nightly run tests everything, like a push to master.
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
 
 jobs:
   # Deliberately minimal, and meant to grow a step at a time.
@@ -47,11 +51,18 @@ jobs:
       - run: npx expo export --platform ios
 
   # The rules live in the database, so they are checked against a real one.
+  # A pull request runs only the test files its changes reach through the
+  # import graph (tools/test-impact/impact.mjs, which says why in the job
+  # summary). A shared input, a push to master, the nightly run and a manual
+  # run test everything. If the list cannot be computed, everything runs.
   tests:
     name: Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The impact step diffs the pull request against its merge base.
+          fetch-depth: 0
 
       - uses: actions/setup-node@v5
         with:
@@ -60,16 +71,27 @@ jobs:
 
       - run: npm ci
 
+      - name: Choose the tests
+        id: impact
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: tools/test-impact/choose.sh vitest
+
       - uses: supabase/setup-cli@v1
+        if: steps.impact.outputs.db != 'false'
         with:
           version: latest
 
       # supabase/config.toml turns off everything but the database, auth,
       # the REST API and storage, and `start` applies supabase/migrations.
+      # The property tests reach nothing, so a run of only those skips it.
       - name: Start Supabase
+        if: steps.impact.outputs.db != 'false'
         run: supabase start
 
       - name: Read the local keys
+        if: steps.impact.outputs.db != 'false'
         run: |
           set -euo pipefail
           # These are the well-known local development keys, the same on
@@ -90,8 +112,22 @@ jobs:
             echo "SUPABASE_DB_URL=$DB_URL"
           } >> "$GITHUB_ENV"
 
-      - run: npm test
+      - name: Run the tests
+        env:
+          MODE: ${{ steps.impact.outputs.mode }}
+          RUN: ${{ steps.impact.outputs.run }}
+        run: |
+          set -euo pipefail
+          if [ "$MODE" != impacted ]; then
+            npm test
+          elif [ -z "$RUN" ]; then
+            echo "No test file is reached by this change; the job summary says why."
+          else
+            # The paths come from the impact step, one per word.
+            # shellcheck disable=SC2086
+            npx vitest run $RUN
+          fi
 
       - name: Stop Supabase
-        if: always()
+        if: always() && steps.impact.outputs.db != 'false'
         run: supabase stop --no-backup
