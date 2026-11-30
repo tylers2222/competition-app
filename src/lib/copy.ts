@@ -882,3 +882,5 @@ export function memberFootnote(firstName: string | null): string {
 
   return `${whose} numbers and proof are private. If the crew strikes a day, the streak built on it ends.`;
 }
+
+// Proof for the test impact PR.
