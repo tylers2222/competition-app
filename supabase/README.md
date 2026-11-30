@@ -76,10 +76,10 @@ After it runs, the app needs only the project URL and the public anon key.
   privileges cannot take that back, so there is no way to make this automatic.
   The revoke also takes the earlier migrations' grants with it, so the grant
   list at the end of a migration is the whole app-callable surface and not only
-  its own additions: `20261130130000_home_slice2.sql` re-grants all forty-three
+  its own additions: `20261130130000_home_slice2.sql` re-grants all forty-four
   functions and both service-role lists. The harness check `DEF-2` fails when a
   function in the schema is callable by the app and is not one of the
-  forty-three it needs, and so does
+  forty-four it needs, and so does
   `tests/integration/scoring-access.test.ts`.
 - Never `revoke all on all tables in schema public`. Revoking a privilege on a
   table also revokes the column privileges on it, so that form would take away
@@ -306,6 +306,7 @@ through a function, and everything that decides points is the server's.
 | `data_requests` | One requester, one owner, one item, one period as two fixed dates, with the answer (`shown`, `declined`, `not_answered`), when it was answered, and when the requester read it. |
 | `game_results` | Each player's frozen `final_points`, `place` and `outcome`, written once by the server at the first close after the game ended. |
 | `pot_choices` | Each player's own in-or-out for one game. No row means they never chose, which is out. |
+| `pot_choice_views` | Who has been shown the pot choice for a game, so J4.3 opens itself once. It is not a time on `pot_choices`, because the screen is shown before there is a choice to hang it off, and a row there would be a choice nobody made. |
 | `debts` | Who owes whom, in cents, with the payer's marked time and the payee's confirmed time. No payment detail, ever. |
 
 `scoring_settings` gains the three challenge stage lengths, the data request
@@ -352,10 +353,11 @@ readable for ever.
 
 ### What the app may call
 
-Eleven writes, each the caller's own row: `ask_challenge`,
+Twelve writes, each the caller's own row: `ask_challenge`,
 `cast_challenge_vote`, `send_challenge_proof`, `mark_challenge_result_seen`,
 `ask_data_request`, `answer_data_request`, `mark_game_result_seen`,
-`set_pot_choice`, `mark_debt_paid`, `confirm_debt`, `set_my_profile`.
+`set_pot_choice`, `mark_pot_choice_seen`, `mark_debt_paid`, `confirm_debt`,
+`set_my_profile`.
 
 Eleven reads, each the whole read path for one screen: `what_waits`,
 `challenge_preview`, `challenge_view`, `request_options`, `request_preview`,
@@ -367,7 +369,7 @@ button's state.
 Two more are granted because a storage rule is evaluated with the caller's own
 rights: `challenge_proof_readable` and `task_proof_readable`.
 
-None of the eight new tables is readable or writable from the app. Row rules
+None of the nine new tables is readable or writable from the app. Row rules
 are on with no policy and no privilege is granted, so there is no table path to
 a result, a debt, an outcome or another player's vote (B-11, B-12, B-13).
 

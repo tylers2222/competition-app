@@ -238,6 +238,10 @@ export type Database = {
         Args: { p_game_id: string; p_in_pot: boolean };
         Returns: PotChoiceResult;
       };
+      mark_pot_choice_seen: {
+        Args: { p_game_id: string };
+        Returns: WriteStatus;
+      };
       mark_debt_paid: {
         Args: { p_debt_id: string };
         Returns: WriteStatus;

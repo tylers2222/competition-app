@@ -236,7 +236,15 @@ describe('R-2, R-3, R-5: showing it', () => {
 
     expect(row!.answer).toBe('shown');
 
-    // R-5: for good — it still reads after the game has ended.
+    // R-5: for good — it still reads after the game has ended, with the same
+    // days and the same values.
+    //
+    // Not the same points: the game end is also the deadline of every day
+    // that was still open, so the close it brings settles them — a day that
+    // was "so far" becomes final with its miss penalty, and a value that
+    // arrived after the end does not count at all (SPEC 5.5, SC-16, E-1).
+    // What R-5 holds open is the access, and what R-2 fixes is the rows the
+    // owner agreed to, which is the pair compared above.
     await endGameNow(game.gameId);
     await closeDueDays(game.gameId);
 
@@ -244,7 +252,13 @@ describe('R-2, R-3, R-5: showing it', () => {
       p_request_id: opened.request_id,
     });
 
-    expect(afterwards.rows).toEqual(preview.rows);
+    const days = (view: { rows: { local_date: string; value: number | null }[] }) =>
+      view.rows.map(row => [row.local_date, row.value]);
+
+    expect(afterwards.rows).toHaveLength(preview.rows.length);
+    expect(days(afterwards)).toEqual(days(preview));
+    expect(afterwards.first_day).toBe(preview.first_day);
+    expect(afterwards.last_day).toBe(preview.last_day);
   });
 
   it('a shown night can be challenged from the rows it came with (R-6)', async () => {

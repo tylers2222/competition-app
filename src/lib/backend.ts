@@ -801,6 +801,16 @@ export async function potChoiceView(gameId: string): Promise<PotChoiceView> {
   return callScoring('pot_choice_view', { p_game_id: gameId });
 }
 
+/**
+ * J4.3 has been shown to this player for this game, so it does not open
+ * itself again (its row on Home stays until they choose, W-1). Idempotent,
+ * and a row on the server rather than a set in this process, so it survives
+ * a relaunch.
+ */
+export async function markPotChoiceSeen(gameId: string): Promise<WriteStatus> {
+  return callScoring('mark_pot_choice_seen', { p_game_id: gameId });
+}
+
 /** J4.3's "Play". The amount is the game's, never the screen's (N-2). */
 export async function setPotChoice(
   gameId: string,

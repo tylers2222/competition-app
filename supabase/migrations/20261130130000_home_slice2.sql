@@ -27,10 +27,11 @@
 --     and results_frozen_at. The app already holds SELECT on public.games, so
 --     the buy-in and the dates of the next game are readable by the crew,
 --     which is what J4.2 and J4.3 show. No existing column is touched.
---   * eight new tables: challenges, challenge_votes, challenge_proofs,
---     challenge_views, data_requests, game_results, pot_choices, debts. Each
---     one gets the write log trigger from the same loop slice 1 uses, row
---     rules on with no policy, and no privilege for the app.
+--   * nine new tables: challenges, challenge_votes, challenge_proofs,
+--     challenge_views, data_requests, game_results, pot_choices,
+--     pot_choice_views, debts. Each one gets the write log trigger from the
+--     same loop slice 1 uses, row rules on with no policy, and no privilege
+--     for the app.
 --   * one new private storage bucket, challenge-proofs, with an insert rule
 --     and two select rules, and one more select rule on the existing
 --     task-proofs bucket (the challenge window of C-13 and B-11). No existing
@@ -45,9 +46,11 @@
 --     gains its scored item's id, whether it can be challenged and the
 --     challenge on it, and the screen gains the decline cards of J3.4 and
 --     whether the request button may be shown.
---   * twenty-five new functions callable by the app, and sixteen more that
---     stay the owner's. The migration ends with the revoke of every function
---     in the schema and the grants of exactly the app-callable list, as
+--   * twenty-five new functions callable by the app and eighteen more that
+--     stay the owner's, plus the two replaced in place above. The migration
+--     ends with the revoke of every function in the schema and the grants of
+--     exactly the app-callable list -- all forty-four of them, the earlier
+--     migrations' included, because the revoke takes their grants too -- as
 --     supabase/README.md asks.
 --   * the pg_cron job is left exactly as it is: the same name, the same
 --     command (select public.close_due_days();) and the same 15 minutes. The
@@ -381,6 +384,26 @@ create table public.pot_choices (
   unique (game_id, user_id)
 );
 
+-- Who has been shown the pot choice for a game (J4.3, "shown on the first
+-- open of a game that has a buy-in while the choice is open").
+--
+-- It is its own table and not a time on pot_choices, because the screen is
+-- shown before there is a choice to hang it off, and a pot_choices row
+-- written to record that a screen opened would be a choice the person never
+-- made: no row there is "has not chosen", which is what makes N-1 work.
+--
+-- The "what waits" row is a different fact and stays until they choose
+-- (W-1); this is only what stops the screen opening itself twice.
+create table public.pot_choice_views (
+  id          uuid primary key default gen_random_uuid(),
+  game_id     uuid not null references public.games (id) on delete cascade,
+  user_id     uuid not null references public.users (id) on delete cascade,
+  seen_at     timestamptz not null default now(),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  unique (game_id, user_id)
+);
+
 -- Who owes whom when a game ends (DM step 6, P-1 to P-4). The amount is in
 -- cents and comes from the game's buy-in, never from a screen (N-2). The app
 -- never holds or moves money: there is no payment detail on this row and no
@@ -488,6 +511,7 @@ alter table public.challenge_views  enable row level security;
 alter table public.data_requests    enable row level security;
 alter table public.game_results     enable row level security;
 alter table public.pot_choices      enable row level security;
+alter table public.pot_choice_views enable row level security;
 alter table public.debts            enable row level security;
 
 -- Named one by one, and never `all tables in schema public`: revoking a
@@ -498,7 +522,7 @@ alter table public.debts            enable row level security;
 revoke all on
   public.challenges, public.challenge_votes, public.challenge_proofs,
   public.challenge_views, public.data_requests, public.game_results,
-  public.pot_choices, public.debts
+  public.pot_choices, public.pot_choice_views, public.debts
   from anon, authenticated;
 
 -- service_role keeps Supabase's default access, as in slice 1: it is the
@@ -1442,6 +1466,16 @@ begin
 
   select c.* into v_challenge from public.challenges c where c.id = p_challenge_id;
 
+  -- Before the stage, because sending proof is what ends the proof stage
+  -- (C-12): a second send is always a stage that is no longer open, and
+  -- "you already sent it" is the true reason for refusing it, where
+  -- "that stage is closed" would read as "you were too slow" (J2.5: proof
+  -- cannot be changed after sending).
+  if exists (select 1 from public.challenge_proofs p
+              where p.challenge_id = p_challenge_id) then
+    return jsonb_build_object('status', 'already_sent');
+  end if;
+
   if v_challenge.stage <> 'proof' then
     return jsonb_build_object('status', 'stage_closed');
   end if;
@@ -1735,6 +1769,35 @@ begin
     where c.in_pot is distinct from excluded.in_pot;
 
   return jsonb_build_object('status', 'ok', 'in_pot', p_in_pot);
+end;
+$$;
+
+-- J4.3 is shown on the first open of a game whose pot choice is open, and
+-- then not again: the screen opening itself a second time is a screen the
+-- person cannot get away from, because its "what waits" row rightly stays
+-- until they choose (W-1).
+--
+-- The record is per player and per game, so it survives a relaunch, which a
+-- set held in the app's own memory does not.
+create or replace function public.mark_pot_choice_seen(p_game_id uuid)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := public.require_auth_uid();
+begin
+  if not public.plays_game(p_game_id) then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+
+  insert into public.pot_choice_views (game_id, user_id)
+  values (p_game_id, v_uid)
+  on conflict (game_id, user_id) do nothing;
+
+  return jsonb_build_object('status', 'ok');
 end;
 $$;
 
@@ -2117,7 +2180,16 @@ begin
     'rows', public.waiting_rows(p_game_id, v_uid),
     'result_unseen', exists (
       select 1 from public.game_results r
-      where r.game_id = p_game_id and r.user_id = v_uid and r.seen_at is null));
+      where r.game_id = p_game_id and r.user_id = v_uid and r.seen_at is null),
+    -- J4.3 opens itself on the first open of a game whose pot choice is still
+    -- open and still unmade. Its own "what waits" row stays until the choice
+    -- is made (W-1); this is only the once.
+    'pot_choice_unseen',
+      coalesce(public.pot_window_open(p_game_id), false)
+      and not exists (select 1 from public.pot_choices c
+                       where c.game_id = p_game_id and c.user_id = v_uid)
+      and not exists (select 1 from public.pot_choice_views w
+                       where w.game_id = p_game_id and w.user_id = v_uid));
 end;
 $$;
 
@@ -2218,6 +2290,7 @@ declare
   v_item public.scored_items;
   v_scoring public.scoring_items;
   v_task public.tasks;
+  v_settings public.scoring_settings;
   v_tally jsonb;
   v_mine boolean;
   v_shows boolean;
@@ -2233,6 +2306,10 @@ begin
   select c.* into v_challenge from public.challenges c where c.id = p_challenge_id;
   select s.* into v_item from public.scored_items s where s.id = v_challenge.scored_item_id;
   select i.* into v_scoring from public.scoring_items i where i.id = v_item.scoring_item_id;
+  select st.* into v_settings
+  from public.scoring_settings st
+  join public.games g on g.scoring_version = st.scoring_version
+  where g.id = v_challenge.game_id;
 
   v_tally := public.challenge_tally(p_challenge_id);
   v_mine := v_challenge.challenged_user_id = v_uid;
@@ -2325,6 +2402,13 @@ begin
                      'strike', (v_tally ->> 'strike')::int) end,
     'seen', exists (select 1 from public.challenge_views w
                      where w.challenge_id = p_challenge_id and w.user_id = v_uid),
+    -- The three stage lengths, so every stage of J2.3 to J2.7 can say how
+    -- long the next one is without a second call and without a number of its
+    -- own (C-1, SC-12).
+    'steps', jsonb_build_object(
+      'asking_hours', v_settings.challenge_asking_hours,
+      'proof_hours', v_settings.challenge_proof_hours,
+      'voting_hours', v_settings.challenge_voting_hours),
     'evidence', v_evidence);
 end;
 $$;
@@ -2747,6 +2831,9 @@ begin
     -- closed (N-1).
     'my_choice', (select c.in_pot from public.pot_choices c
                    where c.game_id = p_game_id and c.user_id = v_uid),
+    -- When this screen last opened itself for this player (J4.3, once).
+    'seen_at', (select w.seen_at from public.pot_choice_views w
+                 where w.game_id = p_game_id and w.user_id = v_uid),
     'players', (select count(*)::int from public.game_participants p
                  where p.game_id = p_game_id),
     'players_in_pot', (select count(*)::int from public.pot_choices c
@@ -3187,6 +3274,7 @@ grant execute on function public.ask_data_request(uuid, uuid, text, text)     to
 grant execute on function public.answer_data_request(uuid, text)              to authenticated;
 grant execute on function public.mark_game_result_seen(uuid)                  to authenticated;
 grant execute on function public.set_pot_choice(uuid, boolean)                to authenticated;
+grant execute on function public.mark_pot_choice_seen(uuid)                   to authenticated;
 grant execute on function public.mark_debt_paid(uuid)                         to authenticated;
 grant execute on function public.confirm_debt(uuid)                           to authenticated;
 grant execute on function public.set_my_profile(text, numeric)                to authenticated;

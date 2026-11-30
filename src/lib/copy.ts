@@ -1188,9 +1188,9 @@ export function askVoteSubtitle(
  * C-1: "If most of you say yes, Jonas gets 24 h to show proof. Nothing is
  * struck yet."
  *
- * The length is the settings' and arrives with the score, not with the
- * challenge. When it is not there the sentence drops it rather than writing
- * a number of its own (X-14).
+ * The length is the settings', and `challenge_view.steps` carries it. Null is
+ * still allowed for a caller that has no settings to hand: the sentence then
+ * drops the length rather than writing a number of its own (X-14).
  */
 export function askVoteCaption(firstName: string | null, proofHours: number | null): string {
   const name = subjectName(firstName);

@@ -652,6 +652,12 @@ export type ChallengeView = {
   voted: number;
   result: ChallengeResultCounts | null;
   seen: boolean;
+  /**
+   * The three stage lengths of this game's settings, so every stage can say
+   * how long the next one is ("gets 24 h to show proof") without a second
+   * call and without a number of its own (C-1, SC-12).
+   */
+  steps: ChallengeSteps;
   evidence: ChallengeEvidence | null;
 };
 
@@ -817,6 +823,8 @@ export type PotChoiceView = {
   window_open: boolean;
   window_ends_at: string | null;
   my_choice: boolean | null;
+  /** When this screen last opened itself for this player (J4.3, once). */
+  seen_at: string | null;
   players: number;
   players_in_pot: number;
 };
@@ -978,6 +986,13 @@ export type WhatWaits = {
   rows: WaitingRow[];
   /** J4.1 opens on the first open after a game ends, once per player. */
   result_unseen: boolean;
+  /**
+   * J4.3 opens on the first open of a game whose pot choice is open and
+   * unmade. Its own row above stays until the choice is made (W-1), so this
+   * is the one that says whether the screen shows itself — and it is a row
+   * on the server, so it survives a relaunch.
+   */
+  pot_choice_unseen: boolean;
 };
 
 // ------------------------------------------------- what the app writes (J2–J4)

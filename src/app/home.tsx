@@ -270,35 +270,39 @@ function rowKey(row: WaitingRow): string {
 }
 
 /**
- * The two screens that open themselves: J4.1 on the first open after a game
- * ends (`result_unseen`, which reading the result clears), and J4.3 on the
- * first open of a game whose pot is still open.
+ * The two screens that open themselves, each once per player and per game:
+ * J4.1 on the first open after a game ends (`result_unseen`, which reading
+ * the result clears), and J4.3 on the first open of a game whose pot choice
+ * is open and unmade (`pot_choice_unseen`, which marking it clears).
  *
- * "First open" for the pot is a run of the app: nothing on the server says
- * it was seen, and the row stays on Home for the rest of the window, so
- * opening it again at every refresh would be a screen the person cannot get
- * away from.
+ * Both facts are rows on the server, so "first open" survives a relaunch.
+ * They have to be, because each screen's own row stays on Home afterwards —
+ * the pot row until the choice is made (W-1) — and a screen that opened
+ * itself again at every refresh would be one the person cannot get away
+ * from.
+ *
+ * One takeover per mount, whichever comes first. A game that has ended has no
+ * open pot window, so the two never both apply to the same game anyway.
  */
-const potShown = new Set<string>();
-
 function useOpensItself(waits: WhatWaits | null, gameId: string | null) {
-  const openedResult = useRef(false);
+  const opened = useRef(false);
 
   useEffect(() => {
-    if (!gameId || !waits) return;
+    if (!gameId || !waits || opened.current) return;
 
-    if (waits.result_unseen && !openedResult.current) {
-      openedResult.current = true;
+    if (waits.result_unseen) {
+      opened.current = true;
       router.push(`/result?gameId=${encodeURIComponent(gameId)}`);
 
       return;
     }
 
-    const pot = waits.rows.find(row => row.kind === 'pot_choice');
-
-    if (pot && !potShown.has(pot.game_id)) {
-      potShown.add(pot.game_id);
-      router.push(`/pot?gameId=${encodeURIComponent(pot.game_id)}`);
+    if (waits.pot_choice_unseen) {
+      opened.current = true;
+      // Marked before the push, so a refresh that lands first does not open
+      // it a second time. The screen itself does not need the answer.
+      void backend.markPotChoiceSeen(gameId);
+      router.push(`/pot?gameId=${encodeURIComponent(gameId)}`);
     }
   }, [gameId, waits]);
 }

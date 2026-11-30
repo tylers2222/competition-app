@@ -997,11 +997,12 @@ select verify.expect('DEF-2', 'no function in schema public is callable by the a
             'submit_daily_totals', 'log_task',
             'scoring_config', 'game_board', 'my_day', 'my_item_detail',
             'my_multipliers', 'task_result', 'member_game',
-            -- home slice 2: the eleven writes, the eleven reads and the two
+            -- home slice 2: the twelve writes, the eleven reads and the two
             -- storage predicates of the challenge window
             'ask_challenge', 'cast_challenge_vote', 'send_challenge_proof',
             'mark_challenge_result_seen', 'ask_data_request',
             'answer_data_request', 'mark_game_result_seen', 'set_pot_choice',
+            'mark_pot_choice_seen',
             'mark_debt_paid', 'confirm_debt', 'set_my_profile',
             'what_waits', 'challenge_preview', 'challenge_view',
             'request_options', 'request_preview', 'shown_data',

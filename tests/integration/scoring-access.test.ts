@@ -18,8 +18,8 @@ import {
 } from './helpers/stack';
 
 /**
- * The twenty-three tables the two home migrations add: fifteen for scoring,
- * and eight for the challenges, the data requests and the pot.
+ * The twenty-four tables the two home migrations add: fifteen for scoring,
+ * and nine for the challenges, the data requests and the pot.
  */
 const SCORING_TABLES = [
   'scoring_settings',
@@ -44,6 +44,7 @@ const SCORING_TABLES = [
   'data_requests',
   'game_results',
   'pot_choices',
+  'pot_choice_views',
   'debts',
 ];
 
@@ -68,7 +69,7 @@ const APP_CALLABLE = [
   'my_multipliers',
   'task_result',
   'member_game',
-  // Slice 2: eleven writes, eleven reads, and the two predicates the storage
+  // Slice 2: twelve writes, eleven reads, and the two predicates the storage
   // rules of the challenge window are written in.
   'ask_challenge',
   'cast_challenge_vote',
@@ -78,6 +79,7 @@ const APP_CALLABLE = [
   'answer_data_request',
   'mark_game_result_seen',
   'set_pot_choice',
+  'mark_pot_choice_seen',
   'mark_debt_paid',
   'confirm_debt',
   'set_my_profile',

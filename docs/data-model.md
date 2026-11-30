@@ -266,6 +266,7 @@ writes: who plays, from when, and in which zone.
 |---|---|
 | `game_results` | The frozen result per player: `final_points`, `place`, `outcome` (`winner`, `loser`, `neither`) and `seen_at`. Written once by the server at the first close after the game's end time, from the ledger sums as they stood (E-1). `seen_at` is what makes the result screen open once per player (J4.1). `games.results_frozen_at` says the game has been settled, and is only ever set. |
 | `pot_choices` | Each player's own choice for one game, with the time they chose. No row is "has not chosen", which is out of the pot once the window closes, so there is no default to mistake for a choice (N-1). |
+| `pot_choice_views` | Who has been shown the pot choice for a game, so J4.3 opens itself on the first open and not again. A row of its own rather than a time on `pot_choices`, because the screen is shown before there is a choice to hang it off, and a `pot_choices` row written to record a screen would be a choice nobody made. |
 | `debts` | As step 6 says, with the amount in whole cents and the currency copied from the game, because the pot is split to the cent and a split of a float does not add back up. |
 
 `games` also gains `buy_in_cents`, `currency`, `repeats`, `previous_game_id`

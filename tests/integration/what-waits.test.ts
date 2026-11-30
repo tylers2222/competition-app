@@ -30,14 +30,20 @@ afterAll(async () => {
 
 type Row = { kind: string; deadline_at: string | null };
 
-async function waiting(player: TestAccount, gameId: string): Promise<Row[]> {
+type Waits = { rows: Row[]; result_unseen: boolean; pot_choice_unseen: boolean };
+
+async function whatWaits(player: TestAccount, gameId: string): Promise<Waits> {
   const { data, error } = await player.client.rpc('what_waits', { p_game_id: gameId });
 
   expect(error).toBeNull();
 
-  // SAFETY: what_waits answers one object with a `rows` array, and the error
-  // was null, so the call reached it.
-  return data.rows as Row[];
+  // SAFETY: what_waits answers one object with a `rows` array and the two
+  // flags, and the error was null, so the call reached it.
+  return data as Waits;
+}
+
+async function waiting(player: TestAccount, gameId: string): Promise<Row[]> {
+  return (await whatWaits(player, gameId)).rows;
 }
 
 function kinds(rows: Row[]): string[] {
@@ -215,6 +221,66 @@ describe('W-1: the pot and the debts', () => {
       await setSlice2Settings({ potWindow: 'first_day_end' });
 
       expect(kinds(await waiting(game.players[1]!, game.gameId))).toEqual([]);
+    } finally {
+      await resetSlice2Settings();
+    }
+  });
+
+  it('J4.3 opens itself once per player and per game, and that outlives a run', async () => {
+    const game = await makeScoringGame({ players: 2 });
+    const [me, other] = game.players;
+
+    try {
+      await setSlice2Settings({ potWindow: 'game_end' });
+      await setBuyIn(game.gameId, 1000);
+
+      const first = await whatWaits(me!, game.gameId);
+
+      expect(first.pot_choice_unseen).toBe(true);
+
+      const { data: marked } = await me!.client.rpc('mark_pot_choice_seen', {
+        p_game_id: game.gameId,
+      });
+
+      expect(marked.status).toBe('ok');
+
+      const second = await whatWaits(me!, game.gameId);
+
+      expect(second.pot_choice_unseen).toBe(false);
+      // The row itself stays until the choice is made: the screen showing
+      // once is not the same fact as something waiting (W-1).
+      expect(kinds(second.rows)).toEqual(['pot_choice']);
+
+      const { data: view } = await me!.client.rpc('pot_choice_view', {
+        p_game_id: game.gameId,
+      });
+
+      expect(view.seen_at).not.toBeNull();
+
+      // Idempotent: marking it again keeps the first time.
+      await me!.client.rpc('mark_pot_choice_seen', { p_game_id: game.gameId });
+
+      const { data: again } = await me!.client.rpc('pot_choice_view', {
+        p_game_id: game.gameId,
+      });
+
+      expect(again.seen_at).toBe(view.seen_at);
+
+      // Each player has their own copy of that fact, and a choice made is a
+      // screen that has no reason to open either.
+      expect((await whatWaits(other!, game.gameId)).pot_choice_unseen).toBe(true);
+
+      await other!.client.rpc('set_pot_choice', { p_game_id: game.gameId, p_in_pot: false });
+
+      expect((await whatWaits(other!, game.gameId)).pot_choice_unseen).toBe(false);
+
+      // And nothing opens once the window has closed.
+      await setSlice2Settings({ potWindow: 'first_day_end' });
+
+      const closed = await whatWaits(other!, game.gameId);
+
+      expect(closed.pot_choice_unseen).toBe(false);
+      expect(kinds(closed.rows)).toEqual([]);
     } finally {
       await resetSlice2Settings();
     }

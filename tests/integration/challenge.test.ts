@@ -98,16 +98,25 @@ describe('C-2, C-3, G-5: which scores can be challenged', () => {
 
   it('a day with no data and a day that scored nothing cannot be challenged', async () => {
     const game = await makeScoringGame({ players: 3 });
-    const day = addDays(game.today, -2);
+    const emptyDay = addDays(game.today, -2);
+    const thinDay = addDays(game.today, -3);
     const [asker, challenged] = game.players;
 
-    // Nothing was sent for that day, so the close gave it the penalty and no
-    // base row at all (Tyler, Q2).
+    // Both days are seeded before anything closes. A day that has closed is
+    // final, and a row written straight into daily_metrics is not the phone's
+    // path through submit_daily_totals, so nothing would rescore it (SC-16).
+    await putMetrics(
+      [{ userId: challenged!.userId, item: 'walk', localDate: thinDay, value: 100 }],
+      game.timeZone,
+    );
     await closeDueDays(game.gameId);
 
-    const noData = await scoredDay(game.gameId, challenged!.userId, 'walk', day);
+    // Nothing was sent for the empty day, so the close gave it the penalty
+    // and no base row at all (Tyler, Q2).
+    const noData = await scoredDay(game.gameId, challenged!.userId, 'walk', emptyDay);
 
     expect(noData!.no_data).toBe(true);
+    expect(noData!.base_points).toBeNull();
 
     const { data: refusedNoData } = await asker!.client.rpc('ask_challenge', {
       p_scored_item_id: noData!.id,
@@ -116,12 +125,13 @@ describe('C-2, C-3, G-5: which scores can be challenged', () => {
     expect(refusedNoData.status).toBe('no_points');
 
     // A day far under the target scores a zero base, which is not a claim.
-    const thin = await scoredWalk(game, challenged!, addDays(game.today, -3), 100);
+    const thin = await scoredDay(game.gameId, challenged!.userId, 'walk', thinDay);
 
-    expect(thin.base_points).toBe(0);
+    expect(thin!.base_points).toBe(0);
+    expect(thin!.no_data).toBe(false);
 
     const { data: refusedThin } = await asker!.client.rpc('ask_challenge', {
-      p_scored_item_id: thin.id,
+      p_scored_item_id: thin!.id,
     });
 
     expect(refusedThin.status).toBe('no_points');
@@ -227,6 +237,18 @@ describe('C-1, SC-12: the stage lengths come from the settings', () => {
       });
 
       expect(changed.steps).toEqual({ asking_hours: 6, proof_hours: 48, voting_hours: 12 });
+
+      // And the challenge itself carries them, so J2.3 can say how long the
+      // proof stage is without reading the score as well.
+      const { data: opened } = await asker.client.rpc('ask_challenge', {
+        p_scored_item_id: scored.id,
+      });
+
+      const { data: view } = await asker.client.rpc('challenge_view', {
+        p_challenge_id: opened.challenge_id,
+      });
+
+      expect(view.steps).toEqual({ asking_hours: 6, proof_hours: 48, voting_hours: 12 });
     } finally {
       await resetSlice2Settings();
     }

@@ -103,10 +103,10 @@ export default function Challenge() {
       await backend.markChallengeResultSeen(view.challenge_id);
     }
 
-    // The stage lengths, the score's status and when it happened live with
-    // the score, not with the challenge: `challenge_view` carries none of
-    // the three. A score that cannot be read leaves the hours out of J2.3's
-    // sentence rather than giving it an invented number (X-14).
+    // The score's status and when it happened live with the score, not with
+    // the challenge, so they still come from its own read. The stage lengths
+    // do not: `challenge_view.steps` carries them, so J2.3 can always say how
+    // long the proof stage is even when the score itself cannot be read.
     const score = await previewFor(view.scored_item_id);
 
     const [faces, proofUrls, taskProofUrls] = await Promise.all([
@@ -146,7 +146,7 @@ export default function Challenge() {
           view={view}
           scoringItem={scoringItem}
           timeZone={data.config.time_zone}
-          proofHours={data.score?.steps.proof_hours ?? null}
+          proofHours={view.steps.proof_hours}
           status={data.score?.status ?? 'final'}
           at={data.score?.at ?? null}
           faceUrl={view.challenged.photo_path ? data.faces[view.challenged.photo_path] : null}
@@ -180,7 +180,7 @@ type StageProps = {
   view: ChallengeView;
   scoringItem: ScoringItem;
   timeZone: string;
-  proofHours: number | null;
+  proofHours: number;
   status: ItemStatus;
   at: string | null;
   faceUrl?: string | null;
