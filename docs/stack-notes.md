@@ -52,3 +52,10 @@ Verified facts about the libraries and tools in this app. One heading per librar
 ## Maestro CLI (continued)
 
 - On a fresh `macos-26` runner the iOS driver once failed to start in the default time ("iOS driver not ready in time"); CI sets `MAESTRO_DRIVER_STARTUP_TIMEOUT=180000` (ms) on the flows step. Source: run 46228974559 (29 Nov 2026).
+
+## Xcode 26 build caching (macos-26 runner, Xcode 26.6)
+
+- ccache does not engage: with React Native's ccache wrapper on, clang never goes through it (0 hits / 0 misses, empty cache saved). Xcode also does not pass the shell's `CCACHE_DIR` to compile tasks. Source: Maestro runs 46239368818 and 46310602349 (30 Nov 2026).
+- Xcode's own compilation cache works: set `COMPILATION_CACHE_ENABLE_CACHING = YES`, `CLANG_ENABLE_COMPILE_CACHE = YES`, `SWIFT_ENABLE_COMPILE_CACHE = YES` in a file named by `XCODE_XCCONFIG_FILE`. The store is `~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex` (about 2.5 GB for this app). Restoring the store from an older fingerprint cut a one-module native build from 34m21s to 9m35s. Source: runs 46322594244, 46326526614 (30 Nov 2026).
+- Swift compile caching stays off for ReactNativeHealthkit, ReactNativeHealthkitCore and NitroModules ("swift compiler caching requires explicit module build"); setting `SWIFT_ENABLE_EXPLICIT_MODULES = YES` in the same xcconfig builds fine but does not change that. Source: runs 46339606840, 46341871435 (30 Nov 2026).
+- Caching `~/Library/Caches/CocoaPods` cuts pod downloads 77 s to 27 s, but restore + save cost about the same, so the Maestro job does not use it. Source: run 46341871435 (30 Nov 2026).
