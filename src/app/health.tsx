@@ -11,6 +11,7 @@ import * as backend from '@/lib/backend';
 import { MESSAGES, failureKind, saveFailureMessage } from '@/lib/errors';
 import { useFirstRun } from '@/lib/first-run-state';
 import { requestHealthAccess } from '@/lib/health';
+import { crewHref } from '@/lib/model';
 import { color, radius, space, text } from '@/theme/tokens';
 
 /**
@@ -29,7 +30,9 @@ const ROWS: { label: string; counts: string; icon: SFSymbol; tint: string }[] = 
  * Screen 7. S7-7: no back button and no swipe back.
  */
 export default function Health() {
-  const { refresh } = useFirstRun();
+  const { crews, refresh } = useFirstRun();
+  // L-2: the crew joined last is the first row `my_crews` returns.
+  const crewId = crews[0]?.crewId ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,13 +56,17 @@ export default function Health() {
 
       await backend.markHealthAsked();
       await refresh();
-      router.replace('/');
+
+      // Screen 8 is the last step of first-run, not a launch destination:
+      // H-2 opens Home on every launch after this one, so this screen names
+      // where it goes instead of asking the launch table.
+      router.replace(crewId ? crewHref(crewId) : '/');
     } catch (caught) {
       setError(saveFailureMessage(failureKind(caught)));
     } finally {
       setBusy(false);
     }
-  }, [refresh]);
+  }, [crewId, refresh]);
 
   return (
     <Screen

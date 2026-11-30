@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import * as backend from '@/lib/backend';
 import { MESSAGES, deadInviteMessage, failureKind } from '@/lib/errors';
 import { useFirstRun } from '@/lib/first-run-state';
+import { hrefFor } from '@/lib/model';
 import { normalizeCode } from '@/lib/invite-code';
 import { clearPendingInviteCode, writePendingInviteCode } from '@/lib/store';
 import { color } from '@/theme/tokens';
@@ -72,8 +73,9 @@ export default function Join() {
         clearPendingInviteCode();
 
         if (result.status === 'already_member') {
-          // S2-8 and L-3.
-          router.replace(`/crew?crewId=${encodeURIComponent(result.crewId)}`);
+          // H-2 replaces first-run L-3: the link of a crew you are in opens
+          // its Home, not the "You're in" screen you have already seen.
+          router.replace(hrefFor({ screen: 'home', crewId: result.crewId }));
 
           return;
         }

@@ -29,6 +29,11 @@ export const color = {
   steps: '#FF9F0A',
   workout: '#30D158',
   food: '#FF375F',
+  /** The home frame's two further item tiles: rest's sofa and a task's `</>`. */
+  rest: '#64D2FF',
+  task: '#48484A',
+  /** The red a missing day and its "Fix" are drawn in (X-15). */
+  alert: '#FF453A',
 } as const;
 
 export const radius = {

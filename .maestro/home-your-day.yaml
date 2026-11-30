@@ -1,0 +1,14 @@
+appId: ${APP_ID}
+name: Your day and the multipliers
+tags:
+  - home
+---
+- runFlow: subflows/launch-fresh.yaml
+- assertVisible: "Compete on Anything"
+- takeScreenshot: 01-sign-in
+# Still waiting on a sign-in test hook: from Home, tap the standing line to
+# open Your day (H-6), assert the six non-negotiables in order with their
+# chips (D-1, D-4), tap Sleep to open Item detail and assert the "Why" rows
+# add up to the total (I-1), tap the multiplier line to open Multipliers and
+# assert "How one grows" lists the steps from the settings (M-1). One
+# takeScreenshot after each screen.

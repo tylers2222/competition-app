@@ -88,7 +88,8 @@ const ROWS: readonly { row: string; facts: LaunchFacts; opens: Destination }[] =
     opens: { screen: 'health' },
   },
   {
-    row: 'In a crew, the photo step done, and Health asked → screen 8, for the crew joined last',
+    // H-2 replaces first-run L-1 to L-3: this row used to open screen 8.
+    row: 'In a crew, the photo step done, and Health asked → Home, for the crew joined last',
     facts: {
       ...FRESH,
       signedIn: true,
@@ -98,7 +99,7 @@ const ROWS: readonly { row: string; facts: LaunchFacts; opens: Destination }[] =
       photoStepDone: true,
       healthAsked: true,
     },
-    opens: { screen: 'crew', crewId: 'crew-9' },
+    opens: { screen: 'home', crewId: 'crew-9' },
   },
 ];
 
@@ -183,6 +184,13 @@ describe('the route guard reads the same table', () => {
       'photo',
       'health',
       'crew',
+      'home',
+      'your-day',
+      'item',
+      'multipliers',
+      'log',
+      'task',
+      'member',
       // A path this app does not know is gated too, so a screen added later
       // is closed until it is named in the table.
       'unknown',
@@ -208,7 +216,7 @@ describe('the route guard reads the same table', () => {
     const inCrew: readonly Destination[] = [
       { screen: 'photo' },
       { screen: 'health' },
-      { screen: 'crew', crewId: 'crew-1' },
+      { screen: 'home', crewId: 'crew-1' },
     ];
 
     for (const destination of inCrew) {
@@ -233,7 +241,7 @@ describe('the route guard reads the same table', () => {
         healthAsked: true,
         invitationCount: 1,
       }),
-    ).toEqual({ screen: 'crew', crewId: 'crew-1' });
+    ).toEqual({ screen: 'home', crewId: 'crew-1' });
   });
 
   it('keeps the screens after a crew out of reach before there is one', () => {
@@ -247,6 +255,13 @@ describe('the route guard reads the same table', () => {
     expect(routeFromPath('/')).toBe('index');
     expect(routeFromPath('/q/weight')).toBe('question');
     expect(routeFromPath('/crew?crewId=crew-1')).toBe('crew');
+    expect(routeFromPath('/home?crewId=crew-1')).toBe('home');
+    expect(routeFromPath('/your-day?crewId=crew-1')).toBe('your-day');
+    expect(routeFromPath('/item?gameId=g&item=sleep')).toBe('item');
+    expect(routeFromPath('/multipliers?gameId=g')).toBe('multipliers');
+    expect(routeFromPath('/log?gameId=g')).toBe('log');
+    expect(routeFromPath('/task?taskId=t')).toBe('task');
+    expect(routeFromPath('/member?userId=u')).toBe('member');
     expect(routeFromPath('/join/K7QM4WTR')).toBe('join');
     expect(routeFromPath('/enter-code')).toBe('enter-code');
     expect(routeFromPath('/whatever-this-is')).toBe('unknown');
@@ -258,6 +273,81 @@ describe('the route guard reads the same table', () => {
       expect(allowsRoute({ screen: 'question', step }, 'invitations')).toBe(true);
       expect(allowsRoute({ screen: 'question', step }, 'crew')).toBe(false);
     }
+  });
+});
+
+/**
+ * H-1 and H-2, the rows the home slice changed. "Go to the board" on screen
+ * 8 opens Home for that crew; every launch after onboarding opens Home for
+ * the crew joined last; and screen 8 is no longer a launch destination, so
+ * the only way back to it would be the flow pushing it.
+ */
+describe('Home replaces screen 8 as where a launch lands', () => {
+  const MEMBER: LaunchFacts = {
+    ...FRESH,
+    signedIn: true,
+    hasName: true,
+    inCrew: true,
+    lastCrewId: 'crew-1',
+    photoStepDone: true,
+    healthAsked: true,
+  };
+
+  it('H-2: opens Home for whichever crew was joined last', () => {
+    fc.assert(
+      fc.property(fc.string({ minLength: 1, maxLength: 40 }), crewId => {
+        expect(routeForLaunch({ ...MEMBER, lastCrewId: crewId })).toEqual({
+          screen: 'home',
+          crewId,
+        });
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('never answers screen 8, whatever else is true of a member', () => {
+    fc.assert(
+      fc.property(fc.boolean(), fc.boolean(), fc.nat({ max: 8 }), (photoStepDone, healthAsked, invitationCount) => {
+        const destination = routeForLaunch({
+          ...MEMBER,
+          photoStepDone,
+          healthAsked,
+          invitationCount,
+        });
+
+        expect(destination.screen).not.toBe('crew');
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('H-1: the crew id survives the round trip into a route and back', () => {
+    fc.assert(
+      fc.property(fc.string({ minLength: 1, maxLength: 40 }), crewId => {
+        const href = hrefFor({ screen: 'home', crewId });
+
+        expect(routeFromPath(href)).toBe('home');
+        expect(href).toContain(encodeURIComponent(crewId));
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('keeps every home screen behind a crew', () => {
+    const home: readonly Route[] = ['home', 'your-day', 'item', 'multipliers', 'log', 'task', 'member'];
+
+    for (const route of home) {
+      expect(allowsRoute({ screen: 'home', crewId: 'crew-1' }, route)).toBe(true);
+      expect(allowsRoute({ screen: 'invitations' }, route)).toBe(false);
+      expect(allowsRoute({ screen: 'question', step: 'weight' }, route)).toBe(false);
+      expect(allowsRoute({ screen: 'sign-in' }, route)).toBe(false);
+      expect(allowsRoute({ screen: 'name' }, route)).toBe(false);
+    }
+  });
+
+  it('still lets screen 8 show, because screen 7 pushes it', () => {
+    expect(allowsRoute({ screen: 'home', crewId: 'crew-1' }, 'crew')).toBe(true);
+    expect(allowsRoute({ screen: 'health' }, 'crew')).toBe(true);
   });
 });
 
@@ -290,6 +380,13 @@ describe('nothing routes until a load succeeds', () => {
     'photo',
     'health',
     'crew',
+    'home',
+    'your-day',
+    'item',
+    'multipliers',
+    'log',
+    'task',
+    'member',
     'join',
     'unknown',
   ];
@@ -320,7 +417,7 @@ describe('nothing routes until a load succeeds', () => {
 
           // Screen N is what the old code sent an offline member to.
           expect(guardFor(status, { screen: 'name' }, route)).toBe(expected);
-          expect(guardFor(status, { screen: 'crew', crewId: 'crew-1' }, route)).toBe(expected);
+          expect(guardFor(status, { screen: 'home', crewId: 'crew-1' }, route)).toBe(expected);
         },
       ),
     );

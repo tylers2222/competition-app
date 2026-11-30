@@ -4,7 +4,25 @@
  * supabase/migrations, and lists only the tables and functions the app
  * calls. With it the client returns typed rows, so backend.ts reads them
  * without casting.
+ *
+ * The scoring functions of `build/contract.md` each return one `jsonb`
+ * object, so their `Returns` are the shapes `scoring.ts` holds rather than a
+ * loose `Json`. One contract, one set of types, read by both files.
  */
+import type {
+  DailyTotal,
+  GameBoard,
+  LogTaskResult,
+  MemberGame,
+  MyDay,
+  MyItemDetail,
+  MyMultipliers,
+  ScoringConfig,
+  SubmitTotalsResult,
+  TaskProof,
+  TaskResult,
+} from './scoring';
+
 export type Database = {
   public: {
     Tables: {
@@ -108,6 +126,54 @@ export type Database = {
           photo_path: string | null;
           joined_at: string;
         }[];
+      };
+
+      // ---- home slice 1 (build/contract.md). One jsonb object each.
+
+      submit_daily_totals: {
+        Args: { p_rows: DailyTotal[] };
+        Returns: SubmitTotalsResult;
+      };
+      log_task: {
+        Args: {
+          p_item: string;
+          p_kind: string;
+          p_description: string | null;
+          p_target: number | null;
+          p_actual: number | null;
+          p_unit: string | null;
+          p_minutes: number | null;
+          p_proof: TaskProof[];
+        };
+        Returns: LogTaskResult;
+      };
+      scoring_config: {
+        Args: { p_game_id: string };
+        Returns: ScoringConfig;
+      };
+      game_board: {
+        Args: { p_crew_id: string };
+        Returns: GameBoard;
+      };
+      my_day: {
+        Args: { p_game_id: string; p_local_date: string };
+        Returns: MyDay;
+      };
+      my_item_detail: {
+        Args: { p_game_id: string; p_item: string; p_local_date: string };
+        Returns: MyItemDetail;
+      };
+      my_multipliers: {
+        Args: { p_game_id: string };
+        Returns: MyMultipliers;
+      };
+      task_result: {
+        Args: { p_task_id: string };
+        Returns: TaskResult;
+      };
+      member_game: {
+        Args: { p_game_id: string; p_user_id: string };
+        Returns: MemberGame;
       };
     };
     Enums: { [_ in never]: never };

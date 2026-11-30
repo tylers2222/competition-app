@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 
 import { Avatar } from '@/components/Avatar';
 import { PrimaryButton } from '@/components/Buttons';
@@ -9,6 +9,7 @@ import * as backend from '@/lib/backend';
 import type { Face } from '@/lib/backend';
 import { gameLine } from '@/lib/display';
 import { useFirstRun } from '@/lib/first-run-state';
+import { hrefFor } from '@/lib/model';
 import { CARD_PADDING, CARD_RADIUS, color, space, text } from '@/theme/tokens';
 
 const CIRCLE = 96;
@@ -65,9 +66,19 @@ export default function Crew() {
   return (
     <Screen
       footer={
-        // L-1 and S8-5: it shows as drawn, and tapping it does nothing. No
-        // screen, no message, no error, until the board is built.
-        <PrimaryButton label="Go to the board" onPress={() => {}} />
+        /*
+         * H-1: it opens Home for this crew, and it replaces rather than
+         * pushes, so Back does not return to screen 8. H-2 then opens Home
+         * on every later launch, which leaves this screen with exactly one
+         * way in: the end of first-run.
+         */
+        <PrimaryButton
+          label="Go to the board"
+          disabled={!crew}
+          onPress={() => {
+            if (crew) router.replace(hrefFor({ screen: 'home', crewId: crew.crewId }));
+          }}
+        />
       }>
       <View style={styles.middle}>
         <Avatar
