@@ -216,7 +216,9 @@ on conflict (scoring_version, scoring_item_id, sex, goal, age_min) do nothing;
 -- ---------------------------------------------------------------------------
 
 -- Every rule of an item gets that item's studies. First author, year and
--- title are PubMed's own (esummary, fetched 2026-11-30); study type, sample
+-- title are PubMed's own (esummary, fetched 2026-11-30), with one exception:
+-- PMID 25979105 is listed under Watson NF, how the paper is cited, where
+-- PubMed lists the Consensus Conference Panel first. Study type, sample
 -- size, outcome, finding and where the numbers came from are the research
 -- file's evidence table row. Sample size is the people studied, and null
 -- where the paper or the abstract gives no head count (a guideline, a review

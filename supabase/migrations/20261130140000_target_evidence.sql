@@ -77,9 +77,9 @@
 -- The approved real rules go in as scoring_version 2, not as an update of
 -- version 1's rows. The load task copies scoring_settings, multiplier_steps,
 -- scoring_items, health_workout_types, rubrics and rubric_levels from 1 into
--- 2, inserts the approved rules under 2 with status 'approved', and then
--- changes the default for new games (games.scoring_version) to 2. Why, in
--- full, in docs/data-model.md step 3. In short: games pin scoring_version and
+-- 2 and inserts the approved rules under 2 with status 'approved'. It leaves
+-- the default for new games (games.scoring_version) at 1 until the app can
+-- score every version 2 item (docs/data-model.md step 3). Why, in full, in docs/data-model.md step 3. In short: games pin scoring_version and
 -- start_game() re-reads target_rules for any game started later, so editing
 -- version 1's rows would hand the real targets to a game set up against the
 -- samples, and it would also rewrite what version 1's history says its own

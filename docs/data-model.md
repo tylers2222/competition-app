@@ -106,7 +106,7 @@ Both target tables are closed to the app, as `target_rules` already was. Row rul
 
 #### Approved numbers go in as scoring version 2
 
-The approved rules are inserted as a **new** `scoring_version` (2), not as an update of version 1's rows. The load task copies `scoring_settings`, `multiplier_steps`, `scoring_items`, `health_workout_types`, `rubrics` and `rubric_levels` from 1 into 2, inserts the approved rules under 2 with status `approved`, and then changes the default for new games (`games.scoring_version`) to 2.
+The approved rules are inserted as a **new** `scoring_version` (2), not as an update of version 1's rows. The load task copies `scoring_settings`, `multiplier_steps`, `scoring_items`, `health_workout_types`, `rubrics` and `rubric_levels` from 1 into 2, and inserts the approved rules under 2 with status `approved`. It leaves the default for new games (`games.scoring_version`) at 1; see "The approved targets as loaded" below for when it moves to 2.
 
 Two reasons, both about what an edit in place would break:
 
@@ -127,7 +127,7 @@ The frozen targets of a game that is already running are safe either way. The ru
 
 #### What `start_game()` does not yet do
 
-`start_game()` is unchanged by this migration. It picks a person's rule by sex and goal only, orders by how specific those two are, and takes the first row. It reads neither `age_min` nor `period`. So:
+The contract migration (`20261130140000_target_evidence.sql`) left `start_game()` unchanged. `20261130150000_approved_targets.sql` changes one thing: a rule with a per-kg part gives no target to a profile with no weight. Neither migration teaches it age or period. It picks a person's rule by sex and goal only, orders by how specific those two are, and takes the first row. It reads neither `age_min` nor `period`. So:
 
 - A second age band for the same version, item, sex and goal is legal in the table but invisible to the scorer. It would pick whichever row sorted first, which is by `id`, which is arbitrary. A 25-year-old could be given the 65-and-over target.
 - A rule with period `week` would be scored as if its number were a day's. "3 sessions a week" would be read as 3 sessions a day.
