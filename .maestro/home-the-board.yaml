@@ -1,0 +1,16 @@
+appId: ${APP_ID}
+name: Home, the board
+tags:
+  - home
+---
+- runFlow: subflows/launch-fresh.yaml
+# The launch table sends a signed-out person to screen 1 (S1-1), and H-2
+# only changes where a member lands, so a fresh install still stops here.
+- assertVisible: "Compete on Anything"
+- takeScreenshot: 01-sign-in
+# Still waiting on a sign-in test hook: reach screen 8 as in the happy path,
+# tap "Go to the board", assert Home shows the crew name, the standing line
+# ("You're 3rd, 17 behind Tyler."), the chart and the "Latest" rows, and that
+# Back does not return to screen 8 (H-1). Then relaunch without clearing
+# state and assert Home opens straight away (H-2). One takeScreenshot after
+# each screen.

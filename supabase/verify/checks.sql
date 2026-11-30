@@ -969,19 +969,34 @@ select verify.expect('DEF-1', 'a table made after this migration gives the app n
 
 -- PostgreSQL gives EXECUTE on a new function to PUBLIC and default privileges
 -- cannot take that back, so the invariant is checked against the catalog
--- instead: nothing in this schema is callable by the app but the ten it needs.
-select verify.expect('DEF-2', 'no function in schema public is callable by the app beyond the ten it needs',
-  $$select count(*) = 0, case when count(*) = 0 then 'none beyond the ten'
+-- instead: nothing in this schema is callable by the app but the ones it
+-- needs.
+--
+-- The list is the whole app-callable surface of every migration, not only of
+-- the one this harness applies, so that adding a function to a later
+-- migration without granting it on purpose fails here. run.sh applies
+-- 20261129120000_first_run.sql alone, which is why the home-scoring names
+-- below are listed and not yet exercised; the integration test
+-- tests/integration/scoring-access.test.ts runs the same catalog query
+-- against a stack with every migration applied.
+select verify.expect('DEF-2', 'no function in schema public is callable by the app beyond the ones it needs',
+  $$select count(*) = 0, case when count(*) = 0 then 'none beyond the list'
                               else 'also callable: ' || string_agg(p.proname, ', ') end
     from pg_catalog.pg_proc p
     join pg_catalog.pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public'
       and (has_function_privilege('anon', p.oid, 'execute')
            or has_function_privilege('authenticated', p.oid, 'execute'))
-      and p.proname not in ('open_invite', 'decline_invitation', 'join_crew',
-                            'my_invitations', 'my_crews', 'crew_faces',
-                            'is_crew_member', 'has_open_invitation',
-                            'can_see_face', 'storage_owner_id')$$);
+      and p.proname not in (
+            -- first-run: the six calls and the four rule predicates
+            'open_invite', 'decline_invitation', 'join_crew',
+            'my_invitations', 'my_crews', 'crew_faces',
+            'is_crew_member', 'has_open_invitation',
+            'can_see_face', 'storage_owner_id',
+            -- home slice 1: the two writes and the seven reads
+            'submit_daily_totals', 'log_task',
+            'scoring_config', 'game_board', 'my_day', 'my_item_detail',
+            'my_multipliers', 'task_result', 'member_game')$$);
 
 drop table public.zz_probe;
 

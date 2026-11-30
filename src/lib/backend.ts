@@ -18,6 +18,20 @@ import type { Database } from './database.types';
 import { parseCallStatus } from './errors';
 import type { CallStatus } from './errors';
 import type { ProfileAnswers } from './model';
+import type {
+  DailyTotal,
+  GameBoard,
+  ItemKey,
+  LogTaskInput,
+  LogTaskResult,
+  MemberGame,
+  MyDay,
+  MyItemDetail,
+  MyMultipliers,
+  ScoringConfig,
+  SubmitTotalsResult,
+  TaskResult,
+} from './scoring';
 import { signedInUserIdFrom } from './session';
 import { sessionStorage } from './store';
 
@@ -441,12 +455,19 @@ export async function savePhoto(bytes: Uint8Array): Promise<string> {
 export async function signedPhotoUrls(
   paths: string[],
 ): Promise<Record<string, string>> {
+  return signedUrls(SELFIE_BUCKET, paths);
+}
+
+async function signedUrls(
+  bucket: string,
+  paths: string[],
+): Promise<Record<string, string>> {
   const wanted = [...new Set(paths.filter(Boolean))];
 
   if (wanted.length === 0) return {};
 
   const { data, error } = await supabase.storage
-    .from(SELFIE_BUCKET)
+    .from(bucket)
     .createSignedUrls(wanted, SIGNED_URL_SECONDS);
 
   if (error) throw error;
@@ -458,4 +479,170 @@ export async function signedPhotoUrls(
   }
 
   return urls;
+}
+
+// --------------------------------------------------------- task proof
+
+const PROOF_BUCKET = 'task-proofs';
+
+/**
+ * L-4: a photo or screenshot on a task. The bucket is private and, as with
+ * selfies, a storage rule allows writing only inside a folder named after
+ * your own account, so the path is built from the signed-in id.
+ *
+ * Unlike a selfie the name is new each time: a task keeps the proof it was
+ * logged with, and L-7 says no path edits a task after "Log it", so one
+ * upload must never overwrite another.
+ */
+export async function saveTaskProof(bytes: Uint8Array): Promise<string> {
+  const userId = await getSignedInUserId();
+
+  if (!userId) throw new Error('not signed in');
+
+  const path = `${userId}/${randomName()}.jpg`;
+
+  const { error } = await supabase.storage.from(PROOF_BUCKET).upload(path, bytes, {
+    contentType: 'image/jpeg',
+    upsert: false,
+  });
+
+  if (error) throw error;
+
+  return path;
+}
+
+export async function signedProofUrls(paths: string[]): Promise<Record<string, string>> {
+  return signedUrls(PROOF_BUCKET, paths);
+}
+
+/**
+ * A name no other object of this account has.
+ *
+ * Not a UUID: neither `crypto.randomUUID` nor `crypto.getRandomValues` is in
+ * this app's runtime (no `expo-crypto`, and React Native 0.88 polyfills
+ * neither), and reaching for one would fail only on a device, at the moment
+ * a member's proof is being saved. The name is not a secret either: the
+ * bucket is private and a read needs a signed URL, which is why a selfie can
+ * live at a fixed `selfie.jpg`. Uniqueness is all this has to give, and the
+ * clock plus a suffix gives it inside one account's own folder.
+ */
+let proofsThisRun = 0;
+
+function randomName(): string {
+  proofsThisRun += 1;
+
+  const suffix = Math.floor(Math.random() * 0xffffff).toString(36);
+
+  return `${Date.now().toString(36)}-${proofsThisRun}-${suffix}`;
+}
+
+// ------------------------------------------------------------- scoring
+
+/**
+ * The home screens, as named calls on `build/contract.md`. Each database
+ * function returns one jsonb object, so there is one parse path and no row
+ * unwrapping: what comes back is the shape `scoring.ts` declares.
+ *
+ * None of them takes or returns a scoring number the app chose. Reads of
+ * another member go only through `game_board` and `member_game`, which
+ * return points, multipliers and streak lengths and nothing else (B-8).
+ */
+export async function scoringConfig(gameId: string): Promise<ScoringConfig> {
+  return callScoring('scoring_config', { p_game_id: gameId });
+}
+
+/** J1.1. The crew's race: places, per-day totals and each member's latest. */
+export async function gameBoard(crewId: string): Promise<GameBoard> {
+  return callScoring('game_board', { p_crew_id: crewId });
+}
+
+/** J5.1, caller only. */
+export async function myDay(gameId: string, localDate: string): Promise<MyDay> {
+  return callScoring('my_day', { p_game_id: gameId, p_local_date: localDate });
+}
+
+/** J5.2, caller only. */
+export async function myItemDetail(
+  gameId: string,
+  item: ItemKey,
+  localDate: string,
+): Promise<MyItemDetail> {
+  return callScoring('my_item_detail', {
+    p_game_id: gameId,
+    p_item: item,
+    p_local_date: localDate,
+  });
+}
+
+/** J5.3, caller only. */
+export async function myMultipliers(gameId: string): Promise<MyMultipliers> {
+  return callScoring('my_multipliers', { p_game_id: gameId });
+}
+
+/** J5.4, owner only. */
+export async function taskResult(taskId: string): Promise<TaskResult> {
+  return callScoring('task_result', { p_task_id: taskId });
+}
+
+/** J5.5, any player in the game. */
+export async function memberGame(gameId: string, userId: string): Promise<MemberGame> {
+  return callScoring('member_game', { p_game_id: gameId, p_user_id: userId });
+}
+
+/**
+ * The phone's own Health totals (section 3, "Apple Health daily totals").
+ * The server decides which rows are inside a running game and which are past
+ * their deadline; the phone sends what it read and is told what was scored.
+ */
+export async function submitDailyTotals(rows: DailyTotal[]): Promise<SubmitTotalsResult> {
+  if (rows.length === 0) return { status: 'ok', scored: 0, ignored: 0 };
+
+  return callScoring('submit_daily_totals', { p_rows: rows });
+}
+
+/**
+ * J1.4's "Log it". The day is resolved server side (L-7: nothing backdates
+ * a task) and the game is the one the screen was opened from, so a task
+ * logged from an older crew's Home lands in that crew's game (H-2).
+ *
+ * `requestId` names one press, so a press that saved and then timed out is
+ * retried without logging the task twice (L-3).
+ */
+export async function logTask(input: LogTaskInput): Promise<LogTaskResult> {
+  return callScoring('log_task', {
+    p_item: input.item,
+    p_kind: input.kind,
+    p_description: input.description,
+    p_target: input.target,
+    p_actual: input.actual,
+    p_unit: input.unit,
+    p_minutes: input.minutes,
+    p_proof: input.proof,
+    p_game_id: input.gameId,
+    p_request_id: input.requestId,
+  });
+}
+
+type ScoringFunction = {
+  [K in keyof Database['public']['Functions']]: Database['public']['Functions'][K]['Returns'] extends unknown[]
+    ? never
+    : K;
+}[keyof Database['public']['Functions']];
+
+/**
+ * The one place a scoring call is made. Every one of them answers with a
+ * single jsonb object, so an empty answer is a failure rather than a shape
+ * each caller has to allow for.
+ */
+async function callScoring<K extends ScoringFunction>(
+  name: K,
+  args: Database['public']['Functions'][K]['Args'],
+): Promise<Database['public']['Functions'][K]['Returns']> {
+  const { data, error } = await supabase.rpc(name, args);
+
+  if (error) throw error;
+
+  if (!data) throw new Error(`${name} returned nothing`);
+
+  return data;
 }

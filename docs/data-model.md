@@ -118,6 +118,105 @@ Tyler's decisions (2026-11-28):
 - **Jev classifies the task category.**
 - **Jev may see task text and proof.** This answers open question 11. Because non-negotiables get partial points through Jev, the normalized daily totals (for example, 6 h of sleep) also go to Jev. This changes the open-question 11 assumption that health data never goes to Jev.
 
+### The multiplier (2026-11-30)
+
+Tyler approved Home option C, round 3 ("approve + build"). This answers the consistency half of open question 2.
+
+| Entity | Why it exists |
+|---|---|
+| `multiplier_steps` | The streak steps as data: how many days in a row earn which multiplier. One set per scoring version, pinned per game by `games.scoring_version`. The values are samples until Tyler sets them (2 days ×1.25, 4 days ×1.5, 7 days ×2). |
+| `scoring_settings` | One row per scoring version for the rules that are not per item, starting with `data_deadline_hours`: how many hours after a day ends, in the person's local time, its Health data must be in (sample: 12, so noon the next day). Samples until Tyler sets them. |
+
+`scoring_items` gains two settings, all data:
+
+- `absent_means`: what a day with no daily total means for the item: `no_data` (sleep, walk, eat) or `nothing_done` (gym, run, and the items a person logs).
+- `final_when`: when a day's points stop being "so far": `on_data` (sleep, gym, run) or `day_end` (walk, eat, rest, side project, overtime).
+
+Tyler's decisions (2026-11-30):
+
+- **A streak multiplies the score.** It is not a flat bonus.
+- **A streak multiplies only its own item's points**: sleep on sleep, gym on gym, side project on side project.
+- **A day off ends the streak**, for every item: no days off allowed, no exceptions per item, no weekend rule. Tyler: "We'd be getting too granular if we did this for everything. A day off ends the multiplier."
+- **No data on time takes points off and ends the streak.** Tyler: "There should be penalty for not surfacing data on time."
+
+Rules (Product Lead, home spec, 2026-11-30; Tyler can change them):
+
+- A non-negotiable day is **on target** when it reaches the person's target and stays inside the safe limits. A nice-to-have day is on target when at least one task of that item scored more than 0 and was not struck.
+- The **streak** on a day is the number of on-target days in a row for that item, up to and including that day, inside one game. Any day that is not on target ends it.
+- A **miss** is a closed non-negotiable day that is not on target. It keeps its partial points, takes the miss penalty and ends the streak. A gym or run day with no workout is a miss. A nice-to-have day with no on-target task ends its streak and takes no penalty.
+- **The data deadline:** a day's Health data (sleep, walk, gym, run, eat) counts if it is in by `data_deadline_hours` after the day ends, in the person's local time, or by the game end if that comes first (step 2). Rest, side project and overtime close at the end of the day, because a task counts for the day it is logged.
+- The **multiplier** on a day is the highest step the streak has reached, or ×1. A task gets its item's multiplier on the day it was logged.
+- **The sum:** base × multiplier, rounded to the nearest whole point (halves round up), then plus the baseline bonus, then minus the miss penalty. The baseline bonus and the penalty are not multiplied.
+- **The ledger:** no new factor. The `consistency` row holds the extra points the multiplier gave, rounded (base × multiplier) − base, with a reason such as "4 nights in a row". There is no consistency row at ×1. The reason is the label on the left of the line; the multiplier is the row's own value on the right (frame J5.2 and J5.4), so it is not in the reason as well.
+- **Missing data:** a sleep, walk or eat day with no daily total at its deadline earns no base points, takes the item's `miss_penalty`, and ends the streak. It has only a `miss_penalty` row, never a zero `base` row, and is shown as "No data" with the penalty. Before the deadline it is shown as "No data" with no points.
+- **Late data:** data that arrives before the deadline scores the day, and the later days of that item are rescored. Data that arrives after the deadline changes nothing.
+- **Outside the safe range nothing is earned**, the baseline bonus included: fifteen hours in bed beats your usual and is still not a night that scores (2026-11-30, QA round 1).
+- **A struck day** ends the streak, and the later days of that item are rescored (2026-11-28).
+- **No carry-over:** every streak starts at zero when a game starts, because targets are frozen per game.
+- **Who sees it:** every player sees each item's points, multiplier and days in a row. Only the owner reads `score_entries.reason`, because a reason can hold a raw number ("7 h 40 of 8 h").
+
+### Days, time zones and the end of a game (2026-11-30)
+
+From QA round 1 on the home build. Both findings were one shape: a day
+boundary that followed something somebody could still change.
+
+**One time zone per player per game, pinned.** `game_participants.time_zone`
+is the zone that player's days of that game are counted in. It is written
+once, when they join the game, from the zone their phone saved at sign-in,
+and it is never read from `users.timezone` again. The app may write that
+column, so a deadline measured against it is a deadline a member can move:
+miss Tuesday, set the zone twelve hours west, and Tuesday's data is "in
+time" again, the penalty goes and the streak is back. The same switch dates
+a task to yesterday, and an honest traveller gets the reverse, with on-time
+days turning into "No data" on a later rescore.
+
+- A game's dates and deadlines are read in the pinned zone, never the live
+  one. No scoring path reads `users.timezone`; the one function that did is
+  gone.
+- The app is sent the same zone (`scoring_config.time_zone`, and
+  `game_board.game.time_zone`), and reads its own "today" from it instead of
+  from the device. The phone and the server cannot disagree about which day
+  a value belongs to.
+- A zone the server does not know, or an account with none, falls back to
+  the crew's zone for that game rather than to UTC.
+- Changing `users.timezone` counts from the next game, like a change to
+  weight or goal.
+
+**One time zone per game, chosen at setup.** `games.time_zone` is the crew's
+zone for that game, and `games.first_day` / `last_day` are read off
+`starts_at` and `ends_at` in it. There is no fallback: `start_game` answers
+`no_time_zone` and writes no dates, and a game with no dates has no days, so
+nothing of it scores. Reading those instants in UTC instead gave an
+all-Sydney crew a game that started a day early and a mixed crew an extra
+last day, and nothing said so.
+
+**A closed day never reopens, and an ended game is never rescored** (SC-14,
+E-1). `scored_items.closed_at` is only ever set, never cleared. Once a game
+has ended, no path writes a day of it that already closed: the engine
+refuses, `set_baseline` refuses outright, and a strike takes its own points
+and rescores nothing. What still happens after the end is the one close a
+day whose deadline was the game end is owed, because its penalty belongs to
+the final board. A day struck before its deadline is marked closed at that
+deadline too, so the close settles instead of reporting it as due for ever.
+
+**When a Health day happened is not when it arrived.**
+`daily_metrics.reported_at` is the arrival, which the deadline is measured
+against, and it moves only when the value does. `daily_metrics.measured_at`
+is when the thing happened, which is what a screen says ("5.2 km this
+morning"). The phone sends it for a workout, where Health has a sample end;
+a day of steps accumulates and has no such moment.
+
+### Settings added in the home build (2026-11-30)
+
+Still the same rule: a sample is a row, never a literal.
+
+| Setting | Why it exists |
+|---|---|
+| `scoring_settings.night_starts_at_hour` | Where the phone cuts one night from the next when it reads Health. A night belongs to the morning it ends on. Sample: 18, Apple's own cut. |
+| `health_workout_types` | Which Apple Health workouts count as which item, as `HKWorkoutActivityType` raw values. Samples: strength, functional strength, HIIT and cross training for gym, running for run. This is DM open question 6 held as data. |
+| `scoring_items.shows_time` | Whether a row says when the thing happened ("From Health, this morning") instead of measuring itself against the target. True for the workouts, which happen at a moment. |
+| `tasks.request_id` | The phone's own name for one press of "Log it", so a press that saved and then timed out logs one task and not two. |
+
 ## Step 5: proof, challenges, votes and data requests
 
 | Entity | Why it exists |
@@ -180,11 +279,11 @@ Tyler's answers in this walkthrough change some product docs. The Product Lead s
 These are not decided. The schema can hold any answer, because each one is stored as data, not structure.
 
 1. **Point values**: the `max_points` and `miss_penalty` of each scoring item, and the points of each rubric level (open questions 1 and 2).
-2. **Consistency and baseline bonuses**: how they turn into points (open question 3). The ledger has the `consistency` and `baseline` factors ready.
+2. **Consistency and baseline bonuses**: consistency is answered (2026-11-30): a streak multiplies its own item's points; see "The multiplier" in step 4. The steps are samples. The baseline bonus is still open: the build adds a flat bonus on a day that beats "your usual", outside the multiplier, as a sample (open question 3).
 3. **Input normalization grid** for the Jev cache: how coarsely to round each item (for example, 15 minutes of sleep). The rounding should be small enough to stay fair and coarse enough to stop drift.
 4. **PubMed target formulas** for each non-negotiable, including gym, run and rest (risk T2).
 5. **How rest is proven**: Apple's Screen Time data is not in HealthKit. For now, rest is self-reported with proof and can be challenged.
-6. **Gym and run data source**: assumed to be Apple Health workouts. Confirm the workout types that count.
-7. ~~**Database product and backend**~~: **decided 2026-11-29. Supabase, with the app talking to it directly and no API server of our own** (Tyler; SPEC section 7). Postgres, Auth with Sign in with Apple, and Storage for the selfies and later for proof. Every rule is a row rule or a database function, because the app holds only the public key and the repo is public. The first-run build is in `supabase/migrations/20261129120000_first_run.sql`, with `supabase/README.md` beside it. It also adds a write log: one row per insert, update and delete on every table, because there is no API layer left to log writes (SPEC 7.3).
+6. **Gym and run data source**: assumed to be Apple Health workouts. Confirm the workout types that count. They are rows in `health_workout_types` (one per workout, per scoring version), so confirming them is a data change and not a code change.
+7. ~~**Database product and backend**~~: **decided 2026-11-29. Supabase, with the app talking to it directly and no API server of our own** (Tyler; SPEC section 7). Postgres, Auth with Sign in with Apple, and Storage for the selfies and later for proof. Every rule is a row rule or a database function, because the app holds only the public key and the repo is public. The first-run build is in `supabase/migrations/20261129120000_first_run.sql` and the scoring build of Home slice 1 in `supabase/migrations/20261130120000_home_scoring.sql`, with `supabase/README.md` beside them. It also adds a write log: one row per insert, update and delete on every table, because there is no API layer left to log writes (SPEC 7.3).
 8. **A struck day**: does it count as a missed non-negotiable (miss penalty), or just zero?
 9. **Schema review findings** (Fable 5.2 review, 2026-11-28) still to apply: unique constraints, ledger duplicate guard, versioned scoring items, a final-game lock, date-based game boundaries, enforcing the one-way reveal, privacy of `reason` / the Jev cache / food targets / proof storage, and locking tasks after scoring.

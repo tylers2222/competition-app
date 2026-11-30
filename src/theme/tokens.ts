@@ -29,6 +29,11 @@ export const color = {
   steps: '#FF9F0A',
   workout: '#30D158',
   food: '#FF375F',
+  /** The home frame's two further item tiles: rest's sofa and a task's `</>`. */
+  rest: '#64D2FF',
+  task: '#48484A',
+  /** The red a missing day and its "Fix" are drawn in (X-15). */
+  alert: '#FF453A',
 } as const;
 
 export const radius = {
@@ -54,12 +59,17 @@ export const space = {
  * React Native uses on iOS when no fontFamily is set, so nothing sets one.
  */
 export const text = {
+  /** The smallest the frame writes: the hours and multipliers under a chart. */
+  caption: 12,
   footnote: 13,
   subhead: 15,
   body: 17,
   title2: 22,
   large: 34,
 } as const;
+
+/** The line height the frame sets on a paragraph of body text. */
+export const LINE_BODY = 24;
 
 /** The screen gutter the frame draws. */
 export const GUTTER = 20;

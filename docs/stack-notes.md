@@ -36,6 +36,7 @@ Verified facts about the libraries and tools in this app. One heading per librar
 ## Supabase CLI
 
 - The CLI that `supabase/setup-cli@v1` installs with `version: latest` (29 Nov 2026) refuses a `[inbucket]` section in `supabase/config.toml` ("inbucket in supabase/config.toml is no longer supported. Use local_smtp instead."), for `start`, `stop` and `db push --remote` alike. The section is now `[local_smtp]`. Source: the CI logs of competition-app PR #6. Checked 29 Nov 2026.
+- `supabase/setup-cli@v1` with `version: latest` resolves the release through the GitHub API unauthenticated, and on a busy runner that can fail with "Failed to resolve latest Supabase CLI release: rate limit exceeded". The job then fails at the setup step, and the `supabase stop` cleanup fails after it with "supabase: command not found". It is not the code under test: rerun the job, or pin a `version:`. Seen in the Tests job of competition-app PR #10 (run 46335219711, 30 Nov 2026).
 
 ## @expo/fingerprint (0.22.0, with SDK 58)
 
@@ -52,6 +53,41 @@ Verified facts about the libraries and tools in this app. One heading per librar
 ## Maestro CLI (continued)
 
 - On a fresh `macos-26` runner the iOS driver once failed to start in the default time ("iOS driver not ready in time"); CI sets `MAESTRO_DRIVER_STARTUP_TIMEOUT=180000` (ms) on the flows step. Source: run 46228974559 (29 Nov 2026).
+
+## @kingstinct/react-native-healthkit (16.2.0)
+
+Read from the published package (`lib/typescript/**`, `ios/*.swift`) for `@kingstinct/react-native-healthkit@16.2.0` and its dependency `@react-native-healthkit/core@16.2.0`. Checked 30 Nov 2026. None of this is verified on a device yet; the Health reads need one (there is no HealthKit on the Simulator with data, and Maestro cannot drive Apple's Health sheet).
+
+- Daily totals of a cumulative quantity: `queryStatisticsCollectionForQuantity(identifier, ['cumulativeSum'], anchorDate, { day: 1 }, { filter: { date: { startDate, endDate } }, unit })`. It maps to `HKStatisticsCollectionQuery` with those exact arguments (`ios/QuantityTypeModule.swift:127`), and returns `statistics.statistics()` serialized, so there is one entry per interval **that has data** and each carries `startDate`, `endDate` and `sumQuantity`. HealthKit de-duplicates overlapping sources for a cumulative type; summing raw samples does not, so a phone and a Watch would double-count steps.
+- Units: `UnitForIdentifier<'HKQuantityTypeIdentifierStepCount'>` is `'count'`, `…DietaryEnergyConsumed` is an `EnergyUnit` (`'kcal'` is the default), `…DistanceWalkingRunning` is a `LengthUnit` (`'m'`). Source: `lib/typescript/generated/healthkit.generated.d.ts`.
+- `queryWorkoutSamples({ filter: { date: … }, limit: 0, ascending: true })` returns `WorkoutProxyTyped[]`. `limit: 0` (or any non-positive number) means all. `duration` is a `Quantity` in **seconds** (`HKQuantity(unit: .second())`, `ios/WorkoutProxy.swift:282`) and `totalDistance` a `Quantity` in **metres** with the unit string `"meters"` (`ios/WorkoutProxy.swift:292`).
+- `WorkoutActivityType` raw values: `crossTraining = 11`, `functionalStrengthTraining = 20`, `running = 37`, `traditionalStrengthTraining = 50`, `highIntensityIntervalTraining = 63`.
+- `queryCategorySamples('HKCategoryTypeIdentifierSleepAnalysis', { filter, limit: 0, ascending: true })` returns samples whose `value` is `CategoryValueSleepAnalysis`: `inBed = 0`, `asleepUnspecified = asleep = 1`, `awake = 2`, `asleepCore = 3`, `asleepDeep = 4`, `asleepREM = 5`. Counting `inBed` would score a phone on a nightstand, and two sources can report overlapping asleep spans, so the app merges the spans before summing.
+- `isHealthDataAvailable()` and `authorizationStatusFor()` are synchronous; everything else is a promise. `requestAuthorization({ toRead })` resolves whether or not the person allowed anything (S7-4).
+- Reading a workout's `totalDistance` needs no extra read type: `HKWorkoutTypeIdentifier` covers the workout object and its totals. The app still requests exactly the four types of first-run S7-2.
+
+## react-native-svg
+
+- Not a dependency of this app, and absent from `package-lock.json` (checked 30 Nov 2026). The two charts of the home slice (`src/components/RaceChart.tsx`, `src/components/DayChart.tsx`) are drawn with plain Views: bars are rectangles, and a line is a thin View rotated by `Math.atan2`. Adding it would mean a new native module, which AGENTS.md asks us to avoid.
+
+## React Native (0.88.1), continued
+
+- `AppState.addEventListener('change', …)` returns a subscription with `.remove()`; there is no `removeEventListener`. `src/lib/load.ts` uses it for H-8 and D-6 ("points update when the app comes to the front"). Source: `react-native@0.88.1` `types_generated/Libraries/AppState/AppState.d.ts`, and the same call already in `src/lib/backend.ts`.
+- There is **no** `crypto` global: `expo-crypto` is not a dependency and React Native 0.88 polyfills neither `crypto.randomUUID` nor `crypto.getRandomValues` (searched `node_modules/react-native/Libraries`, `node_modules/expo/src/winter`, 30 Nov 2026). So `backend.saveTaskProof` names a proof object from the clock and a counter, not from a UUID. An object name in a private bucket is not a secret — a read needs a signed URL, which is why a selfie can sit at a fixed `selfie.jpg` — so uniqueness inside the account's own folder is all the name has to give.
+- `Intl.DateTimeFormat` with `timeZone` and `formatToParts`, and `Intl.NumberFormat`, are already relied on by `src/lib/display.ts` in the shipped first-run flow, so the full-ICU build is what the app runs on. `src/lib/copy.ts` and `src/lib/health.ts` read local days and clock times through them rather than from the device offset.
+
+## PostgreSQL 17 (the Supabase database)
+
+- `round(numeric)` breaks a tie by rounding **away from zero**; `round(double precision)` is platform dependent, "round to nearest even" being the most common rule. Quote: "For `numeric`, ties are broken by rounding away from zero. For `double precision`, the tie-breaking behavior is platform dependent, but 'round to nearest even' is the most common rule." Source: https://www.postgresql.org/docs/17/functions-math.html (30 Nov 2026). This is why SPEC 5.5's "a half rounds up" needs no code of its own: `multiplier_steps.multiplier` is `numeric`, so `round(base * multiplier)` is half-up, and 7 × 1.25 = 8.75 rounds to 9 (SC-3). A `double precision` multiplier would have rounded 7.5 to 8 and 8.5 to 8.
+- Revoking a privilege on a table also revokes the column privileges on every column of it: "When revoking privileges on a table, the corresponding column privileges (if any) are automatically revoked on each column of the table, as well." Source: https://www.postgresql.org/docs/17/sql-revoke.html (30 Nov 2026). So `revoke all on all tables in schema public from authenticated` in a later migration would silently take away the first migration's column grant on `public.users`, and with it the app's own name and time zone writes. `20261130120000_home_scoring.sql` names its fifteen tables instead.
+- `pg_available_extensions` "lists the extensions that are available for installation", with `installed_version` NULL when it is not installed. Source: https://www.postgresql.org/docs/17/view-pg-available-extensions.html (30 Nov 2026). Available is not the same as installable: `create extension` can still fail for an extension that needs `shared_preload_libraries`, which is why the pg_cron block of the scoring migration also catches the failure.
+
+## pg_cron
+
+- Supabase lists pg_cron as available on a project, and the extension "creates a `cron` schema in your database and all Jobs are stored on the `cron.job` table". Sources: https://github.com/citusdata/pg_cron/blob/main/README.md (its managed-service table) and https://supabase.com/docs/guides/cron (30 Nov 2026).
+- It needs the background worker: "To start the pg_cron background worker, you need to add pg_cron to `shared_preload_libraries` in postgresql.conf", and it "may only be installed to one database in a cluster", by default `postgres`. Source: the pg_cron README (30 Nov 2026).
+- Whether the local Postgres container of `supabase start` preloads pg_cron is **not documented** on either page, and it is not verified here. So `close_due_days()` is scheduled inside a guarded block: the migration checks `pg_available_extensions`, catches a failed `create extension`, and raises a notice instead of failing. Every read function also closes the days of the game it reads, so a project with no pg_cron still closes days on time for anyone who opens the app; the job is what closes them for a member who does not.
+- `cron.schedule(job_name, schedule, command)`'s behaviour for a name that already has a job is not documented in the README, and the README's own `cron.job` definition has no name column. The migration therefore calls `cron.unschedule(name)` first, inside its own exception block, so applying it twice leaves one job either way.
 
 ## Xcode 26 build caching (macos-26 runner, Xcode 26.6)
 

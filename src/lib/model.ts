@@ -76,7 +76,8 @@ export type Destination =
   | { screen: 'question'; step: QuestionStep }
   | { screen: 'photo' }
   | { screen: 'health' }
-  | { screen: 'crew'; crewId: string };
+  /** Home, the board of the crew joined last (H-2). */
+  | { screen: 'home'; crewId: string };
 
 /**
  * SPEC section 3, "Where the app opens on each launch", in the spec's order.
@@ -103,10 +104,15 @@ export function routeForLaunch(facts: LaunchFacts): Destination {
 
     if (!facts.healthAsked) return { screen: 'health' };
 
+    // H-2 replaces first-run L-1 to L-3: a launch after onboarding opens
+    // Home for the crew joined last, not screen 8. Screen 8 is the last
+    // step of the flow, pushed by screen 7, and "Go to the board" replaces
+    // it with Home (H-1), so Back cannot return to it.
+    //
     // lastCrewId is set whenever inCrew is, but the fallback keeps the
     // function total rather than asserting.
     return facts.lastCrewId
-      ? { screen: 'crew', crewId: facts.lastCrewId }
+      ? { screen: 'home', crewId: facts.lastCrewId }
       : { screen: 'enter-code' };
   }
 
@@ -153,9 +159,14 @@ export function hrefFor(destination: Destination): string {
       return '/photo';
     case 'health':
       return '/health';
-    case 'crew':
-      return `/crew?crewId=${encodeURIComponent(destination.crewId)}`;
+    case 'home':
+      return `/home?crewId=${encodeURIComponent(destination.crewId)}`;
   }
+}
+
+/** Screen 8, which screen 7 pushes and which is no launch destination. */
+export function crewHref(crewId: string): string {
+  return `/crew?crewId=${encodeURIComponent(crewId)}`;
 }
 
 /**
@@ -172,8 +183,33 @@ export type Route =
   | 'photo'
   | 'health'
   | 'crew'
+  /** The home screens of slice 1. */
+  | 'home'
+  | 'your-day'
+  | 'item'
+  | 'multipliers'
+  | 'log'
+  | 'task'
+  | 'member'
   | 'join'
   | 'unknown';
+
+const KNOWN_ROUTES: readonly Route[] = [
+  'sign-in',
+  'name',
+  'invitations',
+  'enter-code',
+  'photo',
+  'health',
+  'crew',
+  'home',
+  'your-day',
+  'item',
+  'multipliers',
+  'log',
+  'task',
+  'member',
+];
 
 export function routeFromPath(path: string): Route {
   const [, head] = path.split('?')[0]!.split('/');
@@ -184,9 +220,7 @@ export function routeFromPath(path: string): Route {
 
   if (head === 'join') return 'join';
 
-  const known: readonly Route[] = ['sign-in', 'name', 'invitations', 'enter-code', 'photo', 'health', 'crew'];
-
-  return known.find(route => route === head) ?? 'unknown';
+  return KNOWN_ROUTES.find(route => route === head) ?? 'unknown';
 }
 
 /**
@@ -208,7 +242,22 @@ const INVITATIONS: readonly Route[] = ['invitations', 'enter-code'];
 
 const BEFORE_CREW: readonly Route[] = [...INVITATIONS, 'question'];
 
-const IN_CREW: readonly Route[] = [...INVITATIONS, 'photo', 'health', 'crew'];
+/**
+ * The home screens join this group rather than making a third one. They all
+ * need a crew and nothing else, they open from each other, and the launch
+ * table's answer for anyone in a crew is one of photo, health or home.
+ */
+const HOME: readonly Route[] = [
+  'home',
+  'your-day',
+  'item',
+  'multipliers',
+  'log',
+  'task',
+  'member',
+];
+
+const IN_CREW: readonly Route[] = [...INVITATIONS, 'photo', 'health', 'crew', ...HOME];
 
 const ALLOWED_ROUTES: Record<Destination['screen'], readonly Route[]> = {
   'sign-in': [],
@@ -218,7 +267,7 @@ const ALLOWED_ROUTES: Record<Destination['screen'], readonly Route[]> = {
   question: BEFORE_CREW,
   photo: IN_CREW,
   health: IN_CREW,
-  crew: IN_CREW,
+  home: IN_CREW,
 };
 
 /**
