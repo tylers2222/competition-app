@@ -78,11 +78,33 @@ jobs:
           ' > "$BG/maestro.log" 2>&1 < /dev/null; echo $? > "$BG/maestro.exit"; } > /dev/null 2>&1 &
 
       - uses: actions/setup-node@v4
+        id: node
         with:
           node-version: 22
-          cache: npm
 
-      - run: npm ci
+      # npm ci took 15 s to 7m43s on the same lockfile on these runners,
+      # most of it while the simulator boots. node_modules is restored when
+      # package-lock.json, the Node version and the runner are the same, so
+      # it is the tree npm ci would install; any change to the lockfile
+      # misses and runs npm ci. No install script runs in this repo
+      # (package.json has no postinstall), so nothing is skipped.
+      - name: Restore node_modules
+        id: node-modules
+        uses: actions/cache/restore@v5
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node-${{ steps.node.outputs.node-version || '22' }}-${{ hashFiles('package-lock.json') }}
+
+      - name: npm ci
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - name: Save node_modules
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: node_modules
+          key: ${{ steps.node-modules.outputs.cache-primary-key }}
 
       - name: Set the CI bundle id
         run: |
@@ -143,6 +165,9 @@ jobs:
             'CLANG_ENABLE_COMPILE_CACHE = YES' \
             'SWIFT_ENABLE_COMPILE_CACHE = YES' > "$XCCONFIG"
           export XCODE_XCCONFIG_FILE="$XCCONFIG"
+          # The bundle the Xcode phase would embed is replaced by the fresh
+          # one below on every run, so the build skips making it (about 30 s).
+          export SKIP_BUNDLING=1
           ls -d ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex 2>/dev/null \
             && du -sh ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex || echo "No compilation cache restored"
           npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
