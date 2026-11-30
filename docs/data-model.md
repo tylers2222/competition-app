@@ -115,6 +115,16 @@ Two reasons, both about what an edit in place would break:
 
 The frozen targets of a game that is already running are safe either way. The rules behind them are not.
 
+#### The approved targets as loaded (2026-11-30)
+
+`20261130150000_approved_targets.sql` loads the write-up's section "Approved targets" ([Baseline Targets](https://claude.ai/artifact/G6UoNx7JShQGkSZFqYmz9Z)) as scoring version 2. Version 2's rules are not samples: each is status `approved`, `approved_at` 2026-11-30 09:38:03 UTC (Tyler's delegated OK in the intake thread), with its evidence strength, the range the evidence gives, and its PubMed studies in `target_rule_citations`. Version 1's rows are untouched and stay `sample`.
+
+- 18 daily rules: sleep, walk, rest (one each), eat (sex × goal, plus three sex `any` rows with the female numbers), protein (per goal) and drink (per sex, plus `any`). All are `age_min` 18, `age_max` null, `period` `day`: option 1 above.
+- Items: Gym is labelled Strength and counts strength workouts only; Run is not in version 2; Protein (grams) and Drinks (ml) are new. Strength has no rule yet, so it freezes no target and scores nothing.
+- The weekly rules (Strength 60 min, Cardio 150 or 300 min) are not loaded. They wait for a scorer that reads `period`.
+- `start_game()` now skips a rule with any per-kg part for a profile with no weight. Before, version 2's eat rules would have frozen their base alone.
+- New games still default to version 1. The default moves to 2 once the phone reads dietary protein and water and `copy.ts` has a line for both; until then every version 2 player would miss Protein and Drinks every day.
+
 #### What `start_game()` does not yet do
 
 `start_game()` is unchanged by this migration. It picks a person's rule by sex and goal only, orders by how specific those two are, and takes the first row. It reads neither `age_min` nor `period`. So:
