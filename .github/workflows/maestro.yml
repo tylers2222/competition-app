@@ -40,6 +40,8 @@ jobs:
       # has none, so CI never has to invent one over a real one.
       APP_ID: dev.competition.app.ci
       MAESTRO_VERSION: 2.12.1
+      # Maestro sends anonymous analytics at each start unless this is set.
+      MAESTRO_CLI_NO_ANALYTICS: "1"
       # The bundle inlines whatever EXPO_PUBLIC_* holds, and the app reads
       # them at startup, so the build needs values. Sign-in and every call
       # are tapped on the simulator, which reaches no project: these are
@@ -71,6 +73,25 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      # The simulator boots in the background from here on, under the
+      # fingerprint, cache restore and bundle steps (about 25 s on a hit).
+      # It starts after npm ci: booting under npm ci slowed it and the
+      # steps after it 3-10x on these 3-CPU runners (runs 46244552928,
+      # 46329229614). The wait step below checks it finished with exit 0.
+      - name: Boot a simulator in the background
+        run: |
+          { nohup bash -c '
+            set -euo pipefail
+            date -u +"%T list devices"
+            UDID=$(xcrun simctl list devices available -j \
+              | jq -r "[.devices | to_entries[] | select(.key | test(\"iOS\")) | .value[] | select(.name | test(\"^iPhone\"))] | last | .udid")
+            echo "Simulator: $UDID"; echo "$UDID" > "$BG/udid"
+            date -u +"%T boot"
+            xcrun simctl boot "$UDID"
+            xcrun simctl bootstatus "$UDID" -b > /dev/null
+            date -u +"%T booted"
+          ' > "$BG/simulator.log" 2>&1 < /dev/null; echo $? > "$BG/simulator.exit"; } > /dev/null 2>&1 &
 
       - name: Set the CI bundle id
         run: |
@@ -193,21 +214,8 @@ jobs:
           echo "Bundle for ${GITHUB_SHA}: $(shasum -a 256 "$OUT/main.jsbundle")"
           echo "Native build from cache: ${{ steps.native-cache.outputs.cache-hit == 'true' }}"
 
-      # The simulator boots after the JS steps, not under them: booting it
-      # in the background slowed npm ci, the cache restores and the bundle
-      # 3-10x on these 3-CPU runners (runs 46239368818, 46244552928,
-      # 46329229614), more than the boot it hid.
-      - name: Boot a simulator
-        run: |
-          UDID=$(xcrun simctl list devices available -j \
-            | jq -r '[.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name | test("^iPhone"))] | last | .udid')
-          echo "Simulator: $UDID"; echo "$UDID" > "$BG/udid"
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b > /dev/null
-          date -u +"%T booted" > "$BG/simulator.log"; echo 0 > "$BG/simulator.exit"
-
-      # Wait for the background Maestro download started at the top of the
-      # job, then install the app with its fresh bundle.
+      # Wait for the background simulator boot and Maestro download, then
+      # install the app with its fresh bundle.
       - name: Wait for the simulator and Maestro, then install the app
         run: |
           for job in simulator maestro; do
@@ -274,7 +282,8 @@ jobs:
           # (run 46228974559). Milliseconds.
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "180000"
         run: |
-          maestro --version
+          # No "maestro --version" here: it is a second JVM start (about 25 s,
+          # run 46330410820). The version is the one downloaded above.
           maestro --device "$UDID" test .maestro \
             -e APP_ID="$APP_ID" \
             --test-output-dir maestro-output \
