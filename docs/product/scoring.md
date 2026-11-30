@@ -20,11 +20,12 @@ Scoring is the core of the product. It is what lets a gym session, a walk and a 
   - sleep: 7 h asleep, band 7 to 9 h, safe floor 7 h (strong)
   - steps: 8,000 a day, safe floor 4,000 (moderate)
   - food: a band around predicted energy need by sex, weight and goal; floor 75% and ceiling 120% of need (moderate)
-  - protein (new): 1.2, 1.6 or 1.8 g per kg for maintain, bulk or cut; floor 0.8, ceiling 3.0 g per kg (moderate)
   - drinks (new): women 1.5 L, men 2.0 L, safe floor 1.5 L (moderate for 1.5 L, weak above)
   - rest: 30 min a day (weak)
 - **[Decided]** (2026-11-30) Strength (60 min a week) and Cardio (150 min a week, 300 when cutting) are weekly targets. They are not loaded until the scorer reads a weekly period; there is no daily stand-in. Run is no longer its own item.
-- **[Assumption]** The points for Protein and Drinks (max points, miss penalty) are the load task's recommendation until the lead confirms them.
+- **[Decided]** (2026-12-01) No Protein item for now: food is scored on calories only. Tyler: "Think we scrap protein and just keep it to calories at the moment, keep it simple". The write-up's protein rows (R12 to R14) are not loaded.
+- **[Decided]** (2026-12-01) Drinks scores 4 points at most, 1 point off for a miss, no baseline bonus (Tyler: "Water can stay", on the 4 / 1 / 0 recommendation).
+- **[Decided]** (2026-12-01) New games stay on version 1 until the phone reads water from Apple Health (Tyler's option A).
 
 ### Earned points (everything outside the constants)
 

@@ -23,16 +23,20 @@
 --   * scoring_version 2: its settings, streak steps, items, Health workout
 --     types and rubrics, copied from version 1 except where the write-up
 --     changes them (4.5): Gym is labelled Strength and counts only the two
---     strength workouts (D11); Run is not carried over (D2); Protein and
---     Drinks are new.
---   * the 18 daily rules R1 to R18 (4.1), status 'approved', age 18 and
---     over with no upper bound (D4), period 'day'.
+--     strength workouts (D11); Run is not carried over (D2); Drinks is new.
+--   * 15 of the daily rules R1 to R18 (4.1): all but R12 to R14, status
+--     'approved', age 18 and over with no upper bound (D4), period 'day'.
 --   * their studies in public.target_rule_citations (4.4).
 --   * start_game() gives no target from a rule that needs a weight to a
 --     profile without one (D13, QA check 1).
 --
 -- What it does NOT write:
 --
+--   * Protein and its rules R12 to R14 (4.1, 4.5). Tyler decided on
+--     1 Dec 2026, relayed by the inbox clerk in this load task's thread
+--     (msg_fac2f9ac-8874-447d-985f-0451f4f972a2_8): "Think we scrap protein
+--     and just keep it to calories at the moment, keep it simple". Eat stays
+--     on calories only.
 --   * The weekly rules R19 to R21 (Strength and Cardio, 4.2). start_game()
 --     and the scorer read no period, so a weekly 60 min would be scored as a
 --     daily 60 min (D3, contract option 1). Strength is in version 2 with no
@@ -42,9 +46,10 @@
 --     pinned to it keeps its frozen targets (the contract: a new version, not
 --     an update in place).
 --   * The default for new games. games.scoring_version stays 1 until the
---     phone reads dietary protein and water from Health and copy.ts has a
---     line for both. A game on version 2 before that would give every player
---     a miss on Protein and Drinks every day. See section 7.
+--     phone reads water from Health and copy.ts has a line for Drinks
+--     (Tyler, same thread: "A but like we don't need protein and that just
+--     yet"). A game on version 2 before that would give every player a miss
+--     on Drinks every day. See section 7.
 --
 -- Safe to apply twice: every insert is `on conflict do nothing` on a unique
 -- key, and the function is `create or replace`.
@@ -83,7 +88,7 @@ on conflict (scoring_version, days) do nothing;
 -- ---------------------------------------------------------------------------
 
 -- Carried over from version 1 with its own settings, in a new list order
--- that puts Protein and Drinks after Eat. Gym keeps its key, so the phone's
+-- that puts Drinks after Eat. Gym keeps its key, so the phone's
 -- Health read and copy.ts still find it, and takes the label Strength (D11).
 insert into public.scoring_items (
   scoring_version, key, name, bucket, measured_by, unit, rounding_step,
@@ -99,30 +104,27 @@ join (values
   ('walk',         null,       2),
   ('gym',          'Strength', 3),
   ('eat',          null,       4),
-  ('rest',         null,       7),
-  ('side_project', null,       8),
-  ('overtime',     null,       9)
+  ('rest',         null,       6),
+  ('side_project', null,       7),
+  ('overtime',     null,       8)
 ) as o(key, name, sort_order) on o.key = i.key
 where i.scoring_version = 1
 on conflict (scoring_version, key) do nothing;
 
--- The two new daily items. Unit, rounding step, how they are measured, what
--- an absent day means and when the day is final are the write-up's (4.5).
+-- The new daily item. Unit, rounding step, how it is measured, what an
+-- absent day means and when the day is final are the write-up's (4.5).
 --
--- POINTS PENDING THE LEAD. max_points, miss_penalty and baseline_bonus are
--- not in the write-up ("the lead sets them", 4.5). The numbers below are the
--- load task's recommendation, asked on the board (write-up thread reply _8),
--- and follow the version 1 samples: Protein like Walk (6, 2), Drinks like
--- Rest (4, 1). No baseline bonus for either: points stop at the target, and
--- a bonus for beating "your usual" would reward eating or drinking more
--- than the target asks (D13, D14).
+-- Points: the write-up left them to the lead ("the lead sets them", 4.5).
+-- The load task recommended 4 / 1 / 0, like Rest in version 1, and Tyler
+-- kept Drinks at that ("Water can stay", load task thread, _8). No baseline
+-- bonus: points stop at the target, and a bonus for beating "your usual"
+-- would reward drinking more than the target asks (D13, D14).
 insert into public.scoring_items (
   scoring_version, key, name, bucket, measured_by, unit, rounding_step,
   max_points, miss_penalty, baseline_bonus, absent_means, final_when,
   loggable, day_word, shows_time, sort_order
 ) values
-  (2, 'protein', 'Protein', 'non_negotiable', 'health', 'grams',   5, 6, 2, 0, 'no_data', 'day_end', false, 'days', false, 5),
-  (2, 'drink',   'Drinks',  'non_negotiable', 'health', 'ml',    250, 4, 1, 0, 'no_data', 'day_end', false, 'days', false, 6)
+  (2, 'drink', 'Drinks', 'non_negotiable', 'health', 'ml', 250, 4, 1, 0, 'no_data', 'day_end', false, 'days', false, 5)
 on conflict (scoring_version, key) do nothing;
 
 -- Strength counts traditional (50) and functional (20) strength training
@@ -157,7 +159,7 @@ on conflict (rubric_id, sort_order) do nothing;
 
 
 -- ---------------------------------------------------------------------------
--- 3. The 18 approved daily rules (write-up 4.1 and 4.3)
+-- 3. The 15 approved daily rules (write-up 4.1 and 4.3, less Protein)
 -- ---------------------------------------------------------------------------
 
 -- Copied column for column from table 4.1. "Empty" there is null here, or 0
@@ -190,9 +192,6 @@ join (values
   ('R9',  'eat',     'any',    'cut',      1080,   10.4,   1215,    11.7,    1012.5,  9.75,  1620,  15.6,   50,   null, null,    'moderate'),
   ('R10', 'eat',     'any',    'maintain', 1215,   11.7,   1485,    14.3,    1012.5,  9.75,  1620,  15.6,   50,   null, null,    'moderate'),
   ('R11', 'eat',     'any',    'bulk',     1417.5, 13.65,  1552.5,  14.95,   1012.5,  9.75,  1620,  15.6,   50,   null, null,    'moderate'),
-  ('R12', 'protein', 'any',    'cut',         0,    1.8,   null,     0,       null,   0.8,   null,   3.0,    5,   null, null,    'moderate'),
-  ('R13', 'protein', 'any',    'bulk',        0,    1.6,   null,     0,       null,   0.8,   null,   3.0,    5,   null, null,    'moderate'),
-  ('R14', 'protein', 'any',    'maintain',    0,    1.2,   null,     0,       null,   0.8,   null,   3.0,    5,   null, null,    'moderate'),
   ('R15', 'rest',    'any',    'any',        30,    0,     null,     0,       null,   0,     null,   0,      5,    10,   30,    'weak'),
   ('R16', 'drink',   'female', 'any',      1500,    0,     null,     0,      1500,    0,     null,   0,    250,  1500, 2000,    'moderate'),
   ('R17', 'drink',   'male',   'any',      2000,    0,     null,     0,      1500,    0,     null,   0,    250,  2000, 3000,    'weak'),
@@ -205,7 +204,6 @@ join (values
   ('sleep',   '7 h asleep is the lowest-risk point; healthy band 7 to 9 h (Yin 2017; Liu 2017; AASM/SRS 2015). Strong for 7 h, moderate for 9 h.'),
   ('walk',    'Benefit levels off at about 8,000 steps (range 7,000 to 10,000); under 4,000 is the high-risk group (Paluch 2022; Ding 2025; Saint-Maurice 2020). Moderate.'),
   ('eat',     'Band around predicted need from 6,497 doubly labelled water measurements (Bajunaid 2025); deficit and surplus sizes from trials in people who lift. Strong for need, weak for the exact edges.'),
-  ('protein', 'Lean-mass gains level off at about 1.6 g/kg with training (Morton 2018); more in a deficit (Longland 2016); 0.8 g/kg covers 97.5% of adults (Rand 2003). Moderate.'),
   ('rest',    '30 min: the dose tested for a phone-free wind-down (He 2020) and the home practice in mindfulness courses (Parsons 2017); 10 min already helps (Fincham 2023). Weak.'),
   ('drink',   'EFSA intakes less the water in food; under about 1.5 L the body conserves water (Armstrong 2018). Moderate for 1.5 L, weak above it.')
 ) as e(key, evidence) on e.key = i.key
@@ -254,12 +252,6 @@ join (values
     ('eat', '37914977', 'Helms ER', 2023, 'Effect of Small and Large Energy Surpluses on Strength, Muscle, and Skinfold Thickness in Resistance-Trained Individuals: A Parallel Groups Design', 'rct', 21, 'Skinfolds, muscle thickness, 1-RM', '5% vs 15% surplus for 8 weeks: faster gain mainly added fat, not muscle or strength', 'abstract', 5),
     ('eat', '12519869', 'Loucks AB', 2003, 'Luteinizing hormone pulsatility is disrupted at a threshold of energy availability in regularly menstruating women', 'rct', 29, 'LH pulsatility', 'LH pulses disrupted below 30 kcal/kg lean body mass/day energy availability (5 days)', 'abstract', 6),
     ('eat', '24222017', 'Jensen MD', 2014, '2013 AHA/ACC/TOS guideline for the management of overweight and obesity in adults: a report of the American College of Cardiology/American Heart Association Task Force on Practice Guidelines and The Obesity Society', 'guideline', null, 'Weight loss in adults with overweight or obesity', 'Deficit ≥500 kcal/day, usually 1,200 to 1,500 kcal/day women and 1,500 to 1,800 men; under 800 kcal/day only with medical supervision', 'full_text', 7),
-    ('protein', '28698222', 'Morton RW', 2018, 'A systematic review, meta-analysis and meta-regression of the effect of protein supplementation on resistance training-induced gains in muscle mass and strength in healthy adults', 'meta_analysis', 1863, 'Fat-free mass, strength with training', 'Gains level off at 1.62 g/kg/day (95% CI 1.03 to 2.20; p = 0.079); authors suggest ~2.2 g/kg to maximise', 'abstract', 1),
-    ('protein', '33300582', 'Tagawa R', 2020, 'Dose-response relationship between protein intake and muscle mass increase: a systematic review and meta-analysis of randomized controlled trials', 'meta_analysis', 5402, 'Lean body mass', '+0.39 kg per 0.1 g/kg below 1.3 g/kg; +0.12 kg above it', 'abstract', 2),
-    ('protein', '26817506', 'Longland TM', 2016, 'Higher compared with lower dietary protein during an energy deficit combined with intense exercise promotes greater lean mass gain and fat mass loss: a randomized trial', 'rct', 40, 'Lean and fat mass in a 40% deficit', '2.4 vs 1.2 g/kg: lean mass +1.2 vs +0.1 kg; fat −4.8 vs −3.5 kg', 'abstract', 3),
-    ('protein', '12499330', 'Rand WM', 2003, 'Meta-analysis of nitrogen balance studies for estimating protein requirements in healthy adults', 'meta_analysis', 235, 'Protein requirement', 'Median requirement 0.65 g/kg; allowance for 97.5% 0.83 g/kg; no significant sex or age difference', 'abstract', 4),
-    ('protein', '30383278', 'Devries MC', 2018, 'Changes in Kidney Function Do Not Differ between Healthy Adults Consuming Higher- Compared with Lower- or Normal-Protein Diets: A Systematic Review and Meta-Analysis', 'meta_analysis', 1358, 'Kidney function (GFR)', 'Higher protein did not change GFR in adults without kidney disease', 'abstract', 5),
-    ('protein', '27807480', 'Antonio J', 2016, 'A High Protein Diet Has No Harmful Effects: A One-Year Crossover Study in Resistance-Trained Males', 'rct', 14, 'Lipids, liver and kidney markers, body composition', '2.5 to 3.3 g/kg for a year: no harmful effects found', 'abstract', 6),
     ('rest', '32040492', 'He JW', 2020, 'Effect of restricting bedtime mobile phone use on sleep, arousal, mood, and working memory: A randomized pilot trial', 'rct', 38, 'Sleep, arousal, mood, working memory', 'No phone 30 min before bed for 4 weeks: shorter sleep latency, longer sleep, better sleep quality, mood and working memory', 'abstract', 1),
     ('rest', '28527330', 'Parsons CE', 2017, 'Home practice in Mindfulness-Based Cognitive Therapy and Mindfulness-Based Stress Reduction: A systematic review and meta-analysis of participants'' mindfulness practice and its association with outcomes', 'meta_analysis', 1427, 'Home mindfulness practice in MBSR, MBCT', 'Participants did 64% of assigned practice, about 30 min a day, 6 days a week; more practice linked to better outcomes (r = 0.26)', 'abstract', 2),
     ('rest', '37304656', 'Fincham GW', 2023, 'Effects of Mindfulness Meditation Duration and Type on Well-being: an Online Dose-Ranging Randomized Controlled Trial', 'rct', 161, 'Well-being, distress', '~10 vs ~30 min a day, sitting or movement: all improved; no difference by dose', 'abstract', 3),
@@ -290,8 +282,8 @@ declare
 begin
   select count(*) into v_rules
   from public.target_rules where scoring_version = 2 and status = 'approved';
-  if v_rules <> 18 then
-    raise exception 'version 2 should have 18 approved rules, has %', v_rules;
+  if v_rules <> 15 then
+    raise exception 'version 2 should have 15 approved rules, has %', v_rules;
   end if;
 
   -- One age band per rule, daily only (4.6 checks 3 and 4).
@@ -303,14 +295,14 @@ begin
   end if;
 
   -- Every rule has its studies (4.6 check 6): 8 sleep, 6 walk, 7 eat,
-  -- 6 protein, 4 rest, 6 drink.
+  -- 4 rest, 6 drink.
   select count(*) into v_bad
   from public.target_rules t
   join public.scoring_items i on i.id = t.scoring_item_id
   where t.scoring_version = 2
     and (select count(*) from public.target_rule_citations c where c.target_rule_id = t.id)
         <> case i.key when 'sleep' then 8 when 'walk' then 6 when 'eat' then 7
-                      when 'protein' then 6 when 'rest' then 4 when 'drink' then 6 end;
+                      when 'rest' then 4 when 'drink' then 6 end;
   if v_bad > 0 then
     raise exception '% version 2 rules are missing studies', v_bad;
   end if;
@@ -466,10 +458,10 @@ grant execute on function public.start_game(uuid, text) to service_role;
 -- 7. Which version a new game uses: still 1, on purpose
 -- ---------------------------------------------------------------------------
 
--- games.scoring_version keeps its default of 1. Version 2 has two items the
--- phone cannot fill yet (Protein and Drinks: no Health read for dietary
--- protein or water, no line in src/lib/copy.ts), and an item with no data is
--- a miss at the deadline. The task that adds them sets the default:
+-- games.scoring_version keeps its default of 1 (Tyler's option A, load task
+-- thread _8). Version 2 has an item the phone cannot fill yet (Drinks: no
+-- Health read for water, no line in src/lib/copy.ts), and an item with no
+-- data is a miss at the deadline. The task that adds it sets the default:
 --
 --   alter table public.games alter column scoring_version set default 2;
 

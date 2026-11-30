@@ -117,7 +117,7 @@ function expectSharedTargets(targets: Record<string, Frozen>) {
 }
 
 describe('the approved rules as loaded', () => {
-  it('are 18 daily rules for adults, approved at Tyler\'s OK, each with its studies', async () => {
+  it('are 15 daily rules for adults, approved at Tyler\'s OK, each with its studies', async () => {
     const rules = await sql<{ key: string; rules: number; citations: number; approved_at: string }>(
       `select i.key, count(distinct t.id)::int as rules, count(c.id)::int as citations,
               min(to_char(t.approved_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')) as approved_at
@@ -133,7 +133,6 @@ describe('the approved rules as loaded', () => {
     expect(rules).toEqual([
       { key: 'drink', rules: 3, citations: 3 * 6, approved_at: '2026-11-30T09:38:03Z' },
       { key: 'eat', rules: 9, citations: 9 * 7, approved_at: '2026-11-30T09:38:03Z' },
-      { key: 'protein', rules: 3, citations: 3 * 6, approved_at: '2026-11-30T09:38:03Z' },
       { key: 'rest', rules: 1, citations: 1 * 4, approved_at: '2026-11-30T09:38:03Z' },
       { key: 'sleep', rules: 1, citations: 1 * 8, approved_at: '2026-11-30T09:38:03Z' },
       { key: 'walk', rules: 1, citations: 1 * 6, approved_at: '2026-11-30T09:38:03Z' },
@@ -148,20 +147,19 @@ describe('the approved rules as loaded', () => {
 
     // No weekly rule until the scorer reads the period (D3), and version 1's
     // samples are still samples (contract: a new version, not an edit).
-    expect(counts).toEqual({ all_v2: 18, weekly: 0, v1_not_sample: 0 });
+    expect(counts).toEqual({ all_v2: 15, weekly: 0, v1_not_sample: 0 });
   });
 
-  it('gives version 2 the write-up\'s items: no Run, Gym labelled Strength, Protein and Drinks new', async () => {
+  it('gives version 2 the write-up\'s items: no Run, Gym labelled Strength, Drinks new, no Protein', async () => {
     const items = await sql<{ key: string; name: string; unit: string }>(
       `select key, name, unit from public.scoring_items
         where scoring_version = 2 order by sort_order`,
     );
 
     expect(items.map(item => item.key)).toEqual([
-      'sleep', 'walk', 'gym', 'eat', 'protein', 'drink', 'rest', 'side_project', 'overtime',
+      'sleep', 'walk', 'gym', 'eat', 'drink', 'rest', 'side_project', 'overtime',
     ]);
     expect(items.find(item => item.key === 'gym')!.name).toBe('Strength');
-    expect(items.find(item => item.key === 'protein')!.unit).toBe('grams');
     expect(items.find(item => item.key === 'drink')!.unit).toBe('ml');
 
     const workouts = await sql<{ activity_type: number }>(
@@ -173,7 +171,7 @@ describe('the approved rules as loaded', () => {
     expect(workouts.map(workout => workout.activity_type)).toEqual([20, 50]);
   });
 
-  it('leaves new games on version 1 until the phone reads protein and water', async () => {
+  it('leaves new games on version 1 until the phone reads water', async () => {
     const [column] = await sql<{ column_default: string }>(
       `select column_default from information_schema.columns
         where table_schema = 'public' and table_name = 'games' and column_name = 'scoring_version'`,
@@ -192,12 +190,10 @@ describe('each approved rule gives the expected target', () => {
     // R3: 1,360 + 11.6/kg, band top 1,530 + 13.05/kg, floor 1,275 + 10.875/kg,
     // ceiling 2,040 + 17.4/kg, each to the nearest 50 kcal.
     expect(targets.eat).toMatchObject({ target: 2300, target_max: 2600, safe_min: 2150, safe_max: 3450 });
-    // R12: 1.8 g/kg, floor 0.8, ceiling 3.0, to the nearest 5 g.
-    expect(targets.protein).toMatchObject({ target: 150, target_max: null, safe_min: 65, safe_max: 245 });
     // R17.
     expect(targets.drink).toMatchObject({ target: 2000, target_max: null, safe_min: 1500, safe_max: null });
     // Strength has no daily rule (D3) and Run is gone (D2).
-    expect(Object.keys(targets).sort()).toEqual(['drink', 'eat', 'protein', 'rest', 'sleep', 'walk']);
+    expect(Object.keys(targets).sort()).toEqual(['drink', 'eat', 'rest', 'sleep', 'walk']);
   });
 
   it('a woman of 60 kg maintaining', async () => {
@@ -207,8 +203,6 @@ describe('each approved rule gives the expected target', () => {
     expectSharedTargets(targets);
     // R7.
     expect(targets.eat).toMatchObject({ target: 1900, target_max: 2350, safe_min: 1600, safe_max: 2550 });
-    // R14.
-    expect(targets.protein).toMatchObject({ target: 70, target_max: null, safe_min: 50, safe_max: 180 });
     // R16.
     expect(targets.drink).toMatchObject({ target: 1500, target_max: null, safe_min: 1500, safe_max: null });
   });
@@ -220,8 +214,6 @@ describe('each approved rule gives the expected target', () => {
     expectSharedTargets(targets);
     // R11 is R8's numbers under sex 'any'.
     expect(targets.eat).toMatchObject({ target: 2350, target_max: 2600, safe_min: 1700, safe_max: 2700 });
-    // R13.
-    expect(targets.protein).toMatchObject({ target: 110, target_max: null, safe_min: 55, safe_max: 210 });
     // R18.
     expect(targets.drink).toMatchObject({ target: 1500, safe_min: 1500 });
   });
@@ -238,16 +230,14 @@ describe('each approved rule gives the expected target', () => {
 
     expectSharedTargets(targets);
     expect(targets.eat).toMatchObject({ target: 2300, target_max: 2600 });
-    expect(targets.protein).toMatchObject({ target: 150 });
   });
 
-  it('a profile with no weight gets no Eat or Protein target, and keeps the rest (D13)', async () => {
+  it('a profile with no weight gets no Eat target, and keeps the rest (D13)', async () => {
     const { gameId, userId } = await startVersion2Game({ sex: 'male', goal: 'cut', weightKg: null });
     const targets = await frozenTargets(gameId, userId);
 
     // Before the fix start_game froze the base alone: 1,360 kcal for this man.
     expect(targets.eat).toBeUndefined();
-    expect(targets.protein).toBeUndefined();
     expectSharedTargets(targets);
     expect(targets.drink).toMatchObject({ target: 2000 });
   });
@@ -286,7 +276,7 @@ describe('the safe limits', () => {
               (s ->> 'on_target')::boolean as on_target
          from public.game_targets t
          join public.scoring_items i on i.id = t.scoring_item_id
-         join (values ('sleep', 405), ('walk', 3900), ('eat', 1000), ('protein', 200), ('drink', 1250))
+         join (values ('sleep', 405), ('walk', 3900), ('eat', 1000), ('drink', 1250))
            as d(key, value) on d.key = i.key
          cross join lateral public.score_input(i.id, jsonb_build_object(
            'kind', 'day', 'value', d.value, 'target', t.target, 'target_max', t.target_max,
@@ -297,9 +287,9 @@ describe('the safe limits', () => {
     );
 
     // 6 h 45 asleep, 3,900 steps, 1,000 kcal (floor 1,600 at 60 kg),
-    // 200 g of protein (ceiling 180 g), 1.25 L to drink (floor 1.5 L).
+    // 1.25 L to drink (floor 1.5 L).
     expect(outcomes).toEqual(
-      ['drink', 'eat', 'protein', 'sleep', 'walk'].map(key => ({
+      ['drink', 'eat', 'sleep', 'walk'].map(key => ({
         key,
         points: 0,
         safe: false,
@@ -317,7 +307,6 @@ describe('a game that started before', () => {
 
     expect(before.sleep).toMatchObject({ target: 480, safe_min: 300, safe_max: 840 });
     expect(before.walk).toMatchObject({ target: 9000 });
-    expect(before.protein).toBeUndefined();
     expect(before.drink).toBeUndefined();
 
     // Setup runs start_game again for whoever joined since; it must leave
