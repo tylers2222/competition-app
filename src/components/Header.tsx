@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { router } from 'expo-router';
@@ -70,6 +70,44 @@ export function StepHeader({ step }: StepHeaderProps) {
   );
 }
 
+/**
+ * The home screens' header: the same round back button, with no progress
+ * bar behind it. Back pops, or names where it goes when a scheme link
+ * opened this screen as the only one on the stack.
+ */
+export function BackHeader({ fallback, trailing }: { fallback: string; trailing?: ReactNode }) {
+  const onBack = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+
+      return;
+    }
+
+    router.replace(fallback);
+  }, [fallback]);
+
+  return (
+    <View style={styles.header}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Back"
+        onPress={onBack}
+        hitSlop={8}
+        style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
+        <SymbolView
+          name="chevron.left"
+          size={18}
+          tintColor={color.label}
+          weight="semibold"
+          fallback={<Text style={styles.backFallback}>‹</Text>}
+        />
+      </Pressable>
+
+      <View style={styles.headerRest}>{trailing}</View>
+    </View>
+  );
+}
+
 type TitleProps = {
   title: string;
   subtitle?: string;
@@ -119,6 +157,11 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.7,
+  },
+  headerRest: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
   },
   progress: {
     flex: 1,

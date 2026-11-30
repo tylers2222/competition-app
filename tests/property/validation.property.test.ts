@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_AGE, MIN_AGE, birthYearRange, birthYears, defaultBirthYear, validateBirthYear } from '../../src/lib/age';
 import type { BirthYearProblem } from '../../src/lib/age';
 import type { WeightProblem } from '../../src/lib/weight';
+import { amountFrom, proofLinkFrom } from '../../src/lib/scoring';
 import {
   DEFAULT_KG,
   MAX_KG,
@@ -145,5 +146,68 @@ describe('weight', () => {
     expect(DEFAULT_KG).toBe(70);
     expect(displayValue(70, 'kg')).toBe(70);
     expect(displayValue(70, 'lb')).toBe(154.3);
+  });
+});
+
+describe('what is typed into Log (L-3, L-4)', () => {
+  it('reads a comma decimal as a decimal', () => {
+    // iOS shows the decimal pad its region asks for, so "1,5" is what a
+    // German keyboard gives for one and a half. `Number` makes NaN of it,
+    // which left "Log it" grey with a valid number on the screen.
+    expect(amountFrom('1,5')).toBe(1.5);
+    expect(amountFrom('1.5')).toBe(1.5);
+    expect(amountFrom(' 2 ')).toBe(2);
+
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 999 }), fc.integer({ min: 0, max: 99 }), (whole, part) => {
+        const fraction = String(part).padStart(2, '0');
+
+        expect(amountFrom(`${whole},${fraction}`)).toBe(Number(`${whole}.${fraction}`));
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('a value that is not one number stays NaN, so the button stays grey', () => {
+    for (const typed of ['', '  ', 'two', '1,5,6', '1 5', '1-2', 'NaN']) {
+      expect(Number.isNaN(amountFrom(typed))).toBe(true);
+    }
+
+    // A separator with nothing after it yet is a number half typed, not a
+    // refusal: "1," is 1 until the next key.
+    expect(amountFrom('1,')).toBe(1);
+  });
+
+  it('L-4: a pasted link with no scheme is read as one', () => {
+    // The frame's own example has no "https://", and the server takes only
+    // a URL, so refusing it failed the paste the frame draws.
+    expect(proofLinkFrom('github.com/dan-ok/ledger/pull/41')).toEqual({
+      kind: 'link',
+      url: 'https://github.com/dan-ok/ledger/pull/41',
+    });
+    expect(proofLinkFrom(' https://example.com/x ')).toEqual({
+      kind: 'link',
+      url: 'https://example.com/x',
+    });
+    expect(proofLinkFrom('http://example.com')).toEqual({
+      kind: 'link',
+      url: 'http://example.com',
+    });
+  });
+
+  it('L-4: anything the server would refuse is refused here instead', () => {
+    for (const typed of ['', 'not a link', 'hello', 'ftp://example.com', 'example', 'a.b c']) {
+      expect(proofLinkFrom(typed)).toBeNull();
+    }
+
+    // Whatever it accepts is something the server's own check takes.
+    fc.assert(
+      fc.property(fc.webUrl(), url => {
+        const link = proofLinkFrom(url);
+
+        if (link?.kind === 'link') expect(link.url).toMatch(/^https?:\/\//);
+      }),
+      { numRuns: 300 },
+    );
   });
 });

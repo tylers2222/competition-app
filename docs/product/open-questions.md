@@ -11,6 +11,8 @@ Only Tyler can answer these. Until he does, follow the assumption listed under e
 2. **What rubric does Jev score qualitative tasks against?** How many levels, what each level means, and how many points each level is worth.
    - Assumption: effort tiers (for example, light, medium, hard), each worth a set number of points.
 3. **How do consistency and beating your baseline turn into points?** For example, a streak bonus, or points for each percent above your baseline.
+   - **Consistency: answered 2026-11-30.** A streak multiplies the item's own points; it is not a flat bonus (Tyler, Home round 3). The steps are data and still samples (2 days ×1.25, 4 days ×1.5, 7 days ×2). The rules are in [data-model.md](../data-model.md), step 4, "The multiplier".
+   - **Baseline: still open.** Assumption: a flat bonus on a day that beats your usual, added after the multiplier. Its size is a sample.
 4. **How does target versus actual score a quantitative task?** For example, a percentage of the target, capped at 100%, or with a bonus above the target. Can a friend challenge a target that is too easy?
    - Assumption: the person sets their own target, and the target can be challenged like any task.
 5. **What does the PubMed synthesis need from each person** (for example, weight, age, sex, goal), and which constants are per person?

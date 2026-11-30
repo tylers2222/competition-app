@@ -94,6 +94,61 @@ export async function toSquareJpeg(uri: string): Promise<Uint8Array> {
   return decodeBase64(saved.base64);
 }
 
+// --------------------------------------------------------- task proof
+
+/** J1.4's proof photo: the back camera, and no square crop. */
+export const PROOF_SIZE = 1280;
+
+export async function takeProofPhoto(): Promise<PickOutcome> {
+  const permission = await ImagePicker.requestCameraPermissionsAsync();
+
+  if (!permission.granted) return { kind: 'camera-denied' };
+
+  const result = await ImagePicker.launchCameraAsync({
+    mediaTypes: ['images'],
+    quality: 1,
+    exif: false,
+  });
+
+  return result.canceled ? { kind: 'cancelled' } : { kind: 'picked', uri: result.assets[0]!.uri };
+}
+
+/** A photo or a screenshot already on the phone, through the system picker. */
+export async function chooseProofPhoto(): Promise<PickOutcome> {
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    quality: 1,
+    exif: false,
+  });
+
+  return result.canceled ? { kind: 'cancelled' } : { kind: 'picked', uri: result.assets[0]!.uri };
+}
+
+/**
+ * Proof bytes: the picture's own shape, at most 1280 on its long side.
+ *
+ * A screenshot of a pull request has to stay readable, so this does not
+ * crop. As with a selfie, the re-encode leaves the location and the rest of
+ * the photo data behind, because both platforms encode from a bare pixel
+ * buffer with no metadata container to copy forward.
+ */
+export async function toProofJpeg(uri: string): Promise<Uint8Array> {
+  const rendered = await ImageManipulator.manipulate(uri, {
+    maxWidth: PROOF_SIZE,
+    maxHeight: PROOF_SIZE,
+  }).renderAsync();
+
+  const saved = await rendered.saveAsync({
+    format: SaveFormat.JPEG,
+    compress: JPEG_QUALITY,
+    base64: true,
+  });
+
+  if (!saved.base64) throw new Error('the image could not be encoded');
+
+  return decodeBase64(saved.base64);
+}
+
 const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 /**
