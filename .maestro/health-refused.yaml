@@ -7,8 +7,6 @@ tags:
 # The launch table sends a signed-out person to screen 1 (S1-1).
 - assertVisible: "Compete on Anything"
 - takeScreenshot: 01-sign-in
-# PROOF (revert before ready): flow-only change, one more assertion.
-- assertVisible: "Sleep, training, food. One board."
 # Still waiting on a sign-in test hook: reach screen 7 as in the happy path,
 # tap its Health button, tap "Don't Allow" on Apple's Health sheet
 # (Maestro's permissions block has no health option), then assert the
