@@ -123,20 +123,6 @@ jobs:
           key: ${{ steps.native-key.outputs.cas-key }}
           restore-keys: ${{ steps.native-key.outputs.cas-prefix }}
 
-      # pod install downloads about 100 s of prebuilt tarballs on a miss
-      # (ReactNativeDependencies 50 s, React-Core-prebuilt 12 s, run
-      # 46326526614). CocoaPods keeps each download in its cache by pod name,
-      # version and checksum, so a restored cache only skips the download;
-      # which pods and versions get installed is still decided by this
-      # commit's Podfile.
-      - name: Restore the CocoaPods download cache
-        if: steps.native-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/Library/Caches/CocoaPods
-          key: maestro-ios-pods-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: maestro-ios-pods-${{ runner.os }}-
-
       - name: Build a Release app for the iOS Simulator
         if: steps.native-cache.outputs.cache-hit != 'true'
         run: |
@@ -145,8 +131,7 @@ jobs:
           printf '%s\n' \
             'COMPILATION_CACHE_ENABLE_CACHING = YES' \
             'CLANG_ENABLE_COMPILE_CACHE = YES' \
-            'SWIFT_ENABLE_COMPILE_CACHE = YES' \
-            'SWIFT_ENABLE_EXPLICIT_MODULES = YES' > "$XCCONFIG"
+            'SWIFT_ENABLE_COMPILE_CACHE = YES' > "$XCCONFIG"
           export XCODE_XCCONFIG_FILE="$XCCONFIG"
           # The bundle the Xcode phase would embed is replaced by the fresh
           # one below on every run, so the build skips making it (about 30 s).
@@ -157,14 +142,6 @@ jobs:
           echo "::group::Compilation cache after the build"
           find ~/Library/Developer/Xcode/DerivedData ios/build -maxdepth 3 -iname '*CompilationCache*' -exec du -sh {} + 2>/dev/null || true
           echo "::endgroup::"
-
-      # Saved even when the build fails: the downloads are still good.
-      - name: Save the CocoaPods download cache
-        if: always() && steps.native-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/Library/Caches/CocoaPods
-          key: maestro-ios-pods-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
       - name: Save the compilation cache
         if: steps.native-cache.outputs.cache-hit != 'true'
