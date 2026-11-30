@@ -69,7 +69,8 @@ Tyler's decisions (2026-11-28):
 | `user_profiles` | The inputs the PubMed synthesis needs from a person: body weight, birth year (age), sex and goal (open question 5). One row per user. Private to the person, crew-mates included (X-7). `goal` allows `maintain`, which the first-run flow does not offer: it asks for `cut` or `bulk` only. |
 | `data_sources` | Which plug-in feeds each person's metric. Scoring reads `daily_metrics`, never the provider, so a person can swap a food app without changing the rules (PRD §6.4, principle 10). |
 | `daily_metrics` | One daily total per person, metric and local day. Private to the owner (PRD §6.3). A missing row means "no data", never zero (principle 9). |
-| `target_rules` | The PubMed synthesis as versioned rules: a formula from profile inputs to a target, a safe min and max, the evidence and citations, and Tyler's approval (principle 7, risk T2). |
+| `target_rules` | The PubMed synthesis as versioned rules: a formula from profile inputs to a target, a safe min and max, the evidence and citations, and Tyler's approval (principle 7, risk T2). Since 2026-11-30 it also carries the age band, the period the evidence measures, the range it gives, how strong it is and whether it is a sample. See "Contract for evidence-based targets" below. |
+| `target_rule_citations` | One row per study behind a rule: its PMID or link, first author, year, title, study type, sample size, outcome and its finding in one line. Added 2026-11-30, because a PubMed target that cannot be checked is common wisdom with a number on it. |
 | `game_targets` | Each person's target and safe limits per constant, copied from the rule and frozen when the game starts. |
 | `baselines` | A person's own past from Apple Health history, so they can beat it from day one (scoring.md). It has either a `scoring_item_id` or a `task_category_id`, so task categories can have baselines too (step 4). |
 
@@ -81,6 +82,47 @@ Tyler's decisions (2026-11-28):
 - The app may store body weight, age (as birth year), sex and goal.
 
 In step 4, the fixed steps / sleep / food list became the `scoring_items` table. Every `metric` column in step 3 is now a `scoring_item_id`.
+
+### Contract for evidence-based targets (2026-11-30)
+
+`supabase/migrations/20261130140000_target_evidence.sql` adds what the PubMed synthesis needs to say and nothing else. It loads no numbers. **Which metrics are in the first release, and what each target is, is Tyler's decision in the research write-up** (risk T2). The migration is the shape those answers go into.
+
+| Column or table | What it holds |
+|---|---|
+| `target_rules.age_min` | The first age the rule's evidence covers, in whole years at game start. Not null, default 18. A row that says nothing means adults. |
+| `target_rules.age_max` | The last age it covers. Null is no upper bound, which is what most evidence gives. A real null, never 120 as a magic number. |
+| `target_rules.period` | `day` or `week`, the period the evidence itself measures. Exercise frequency is weekly in the meta-analyses, so a rule can say so instead of a weekly number being read as a day's. |
+| `target_rules.evidence_strength` | `strong`, `moderate` or `weak`, the research template's three words. Null is "nobody has said yet", which is every sample row. |
+| `target_rules.range_low`, `range_high` | The range the evidence gives, in the item's unit, kept apart from the scoring band. Nothing scores off them. They are what shows that 7.3 h was picked out of 7 to 9 and not invented. |
+| `target_rules.status` | `sample`, `approved` or `retired`. Default `sample`, so a row is never approved by leaving a column out. A rule is retired, never deleted, because `game_targets.target_rule_id` points at it. |
+| `target_rules.evidence` | Unchanged. One line a person can read. |
+| `target_rules.citations` | **Superseded** by `target_rule_citations`. Left in place for version 1's sample rows. |
+| unique key | Now `(scoring_version, scoring_item_id, sex, goal, age_min)`. The old four-column key is dropped. Bands partition the ages, so two bands starting at the same age are one band. |
+| new checks | The age band is ordered, the evidence range is ordered, and a row with status `approved` has an `approved_at`. |
+| `target_rule_citations` | One row per study behind a rule, deleted with it. `pmid` (digits, as text), `url`, `first_author`, `year`, `title`, `study_type` (`meta_analysis`, `systematic_review`, `rct`, `cohort`, `cross_sectional`, `guideline`, `other`), `sample_size` (null when the paper does not say, never 0), `outcome`, `finding` in one line, `numbers_from` (`abstract` or `full_text`), `sort_order`. Unique per rule and PMID, and per rule and URL for a source with no PMID. A row has to carry a PMID or a URL, so somebody can check it. |
+| `scoring_items.unit` | Nine units instead of four: `minutes`, `steps`, `metres`, `kcal`, `ml`, `grams`, `sessions`, `hours`, `servings`. The five new ones are what water, protein, exercise frequency and food in servings would be measured in. No new scoring item is added. |
+
+Both target tables are closed to the app, as `target_rules` already was. Row rules are on with no policy and the app holds no privilege. The owner script and the load migration write them with the service key.
+
+#### Approved numbers go in as scoring version 2
+
+The approved rules are inserted as a **new** `scoring_version` (2), not as an update of version 1's rows. The load task copies `scoring_settings`, `multiplier_steps`, `scoring_items`, `health_workout_types`, `rubrics` and `rubric_levels` from 1 into 2, inserts the approved rules under 2 with status `approved`, and then changes the default for new games (`games.scoring_version`) to 2.
+
+Two reasons, both about what an edit in place would break:
+
+1. A game pins `scoring_version`, and `start_game()` re-reads `target_rules` for every game that starts later. Editing version 1's rows would hand the real targets to a crew who set their game up against the samples.
+2. `game_targets.target_rule_id` points at the rule a frozen target came from. Editing that rule rewrites what the sample-era game history says its own rules were.
+
+The frozen targets of a game that is already running are safe either way. The rules behind them are not.
+
+#### What `start_game()` does not yet do
+
+`start_game()` is unchanged by this migration. It picks a person's rule by sex and goal only, orders by how specific those two are, and takes the first row. It reads neither `age_min` nor `period`. So:
+
+- A second age band for the same version, item, sex and goal is legal in the table but invisible to the scorer. It would pick whichever row sorted first, which is by `id`, which is arbitrary. A 25-year-old could be given the 65-and-over target.
+- A rule with period `week` would be scored as if its number were a day's. "3 sessions a week" would be read as 3 sessions a day.
+
+Until a behaviour task teaches `start_game()` the age bands and maps a weekly period onto days, the load has two options and no third. Write at most one age band per (version, item, sex, goal), with `period` `day` everywhere, so the age columns only record what the evidence covers. Or ship the `start_game()` change in the same pull request as the load. A check constraint cannot hold this, because a check cannot see the other rows of the table, and the point of the new unique key is that more than one band becomes legal once the scorer can read them.
 
 ## Step 4: scoring
 
