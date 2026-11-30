@@ -319,9 +319,10 @@ create unique index if not exists target_rule_citations_url_key
 -- so the list grows. The check is dropped by name and added again, which is
 -- also what makes this file safe to run twice.
 --
--- Adding a unit adds nothing to the app: the copy that turns a number into
--- words (src/lib/copy.ts) still only knows the four, and an item in a new
--- unit needs a line there before it can be shown. This column is the
+-- Adding a unit adds nothing to the app. The copy that turns a number into
+-- words is written per item and not per unit: src/lib/copy.ts switches on
+-- MEASURED_IN[item], which knows four kinds of number, so a new item needs a
+-- line there before anything about it can be shown. This column is the
 -- contract, not the screen.
 --
 -- No scoring item is inserted here. An item carries max points, a miss
