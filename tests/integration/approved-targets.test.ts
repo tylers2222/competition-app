@@ -333,7 +333,7 @@ describe('a game that started before', () => {
 
     // Only this file plays on version 2, and the rule is put back below.
     await sql(
-      `update public.target_rules t set target_base = 600
+      `update public.target_rules t set target_base = 450
          from public.scoring_items i
         where i.id = t.scoring_item_id and i.scoring_version = 2 and i.key = 'sleep'`,
     );
