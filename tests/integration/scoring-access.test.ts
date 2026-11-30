@@ -17,7 +17,10 @@ import {
   sql,
 } from './helpers/stack';
 
-/** The fifteen tables the scoring migration adds. */
+/**
+ * The twenty-four tables the two home migrations add: fifteen for scoring,
+ * and nine for the challenges, the data requests and the pot.
+ */
 const SCORING_TABLES = [
   'scoring_settings',
   'multiplier_steps',
@@ -34,6 +37,15 @@ const SCORING_TABLES = [
   'task_proofs',
   'scored_items',
   'score_entries',
+  'challenges',
+  'challenge_votes',
+  'challenge_proofs',
+  'challenge_views',
+  'data_requests',
+  'game_results',
+  'pot_choices',
+  'pot_choice_views',
+  'debts',
 ];
 
 /** What the app may call. Anything else in the schema is the owner's. */
@@ -57,6 +69,33 @@ const APP_CALLABLE = [
   'my_multipliers',
   'task_result',
   'member_game',
+  // Slice 2: twelve writes, eleven reads, and the two predicates the storage
+  // rules of the challenge window are written in.
+  'ask_challenge',
+  'cast_challenge_vote',
+  'send_challenge_proof',
+  'mark_challenge_result_seen',
+  'ask_data_request',
+  'answer_data_request',
+  'mark_game_result_seen',
+  'set_pot_choice',
+  'mark_pot_choice_seen',
+  'mark_debt_paid',
+  'confirm_debt',
+  'set_my_profile',
+  'what_waits',
+  'challenge_preview',
+  'challenge_view',
+  'request_options',
+  'request_preview',
+  'shown_data',
+  'game_result',
+  'debt_view',
+  'pot_choice_view',
+  'my_profile_view',
+  'past_games',
+  'challenge_proof_readable',
+  'task_proof_readable',
 ];
 
 const SECRET_STEPS = 6543;
@@ -122,13 +161,20 @@ describe('B-8: a member cannot reach another member s numbers', () => {
     // What it does show.
     expect(view.total).toEqual(expect.any(Number));
     expect(view.days[0].items.length).toBe(6);
+    // Slice 2 adds the challenge tap: the parent row's id, whether this caller
+    // may challenge it, the challenge on it and whether it was struck. Still
+    // no value, target, reason or task words (B-8, G-1).
     expect(Object.keys(view.days[0].items[0]).sort()).toEqual([
       'at',
+      'challenge',
+      'challengeable',
       'item',
       'multiplier',
       'points',
+      'scored_item_id',
       'status',
       'streak',
+      'struck',
     ]);
 
     const { data: board } = await nosy.client.rpc('game_board', { p_crew_id: game.crewId });
@@ -353,6 +399,23 @@ describe('B-9: a member cannot write points', () => {
         p_close: true,
       }),
       game.me.client.rpc('user_time_zone', { p_user_id: game.me.userId }),
+      // Slice 2: the stage clock, the tally and the pot arithmetic are the
+      // server's too (B-13).
+      game.me.client.rpc('close_due_challenges', { p_game_id: game.gameId }),
+      game.me.client.rpc('close_due_requests', { p_game_id: game.gameId }),
+      game.me.client.rpc('finish_due_games', { p_game_id: game.gameId }),
+      game.me.client.rpc('advance_challenge', { p_challenge_id: game.gameId }),
+      game.me.client.rpc('challenge_tally', { p_challenge_id: game.gameId }),
+      game.me.client.rpc('challengeable', {
+        p_scored_item_id: game.gameId,
+        p_user_id: game.me.userId,
+      }),
+      game.me.client.rpc('pot_takers', { p_game_id: game.gameId }),
+      game.me.client.rpc('close_challenge', {
+        p_challenge_id: game.gameId,
+        p_outcome: 'struck',
+        p_at: new Date().toISOString(),
+      }),
     ]) {
       const { error } = await call;
 

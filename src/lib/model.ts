@@ -191,6 +191,19 @@ export type Route =
   | 'log'
   | 'task'
   | 'member'
+  /** The home screens of slice 2: the challenge, the request, the end, You. */
+  | 'challenge-ask'
+  | 'challenge'
+  | 'ask-data'
+  | 'show-data'
+  | 'shown'
+  | 'result'
+  | 'debt'
+  | 'pot'
+  | 'you'
+  | 'you-goal'
+  | 'you-weight'
+  | 'past-games'
   | 'join'
   | 'unknown';
 
@@ -209,6 +222,18 @@ const KNOWN_ROUTES: readonly Route[] = [
   'log',
   'task',
   'member',
+  'challenge-ask',
+  'challenge',
+  'ask-data',
+  'show-data',
+  'shown',
+  'result',
+  'debt',
+  'pot',
+  'you',
+  'you-goal',
+  'you-weight',
+  'past-games',
 ];
 
 export function routeFromPath(path: string): Route {
@@ -255,6 +280,18 @@ const HOME: readonly Route[] = [
   'log',
   'task',
   'member',
+  'challenge-ask',
+  'challenge',
+  'ask-data',
+  'show-data',
+  'shown',
+  'result',
+  'debt',
+  'pot',
+  'you',
+  'you-goal',
+  'you-weight',
+  'past-games',
 ];
 
 const IN_CREW: readonly Route[] = [...INVITATIONS, 'photo', 'health', 'crew', ...HOME];

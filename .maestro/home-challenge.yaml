@@ -1,0 +1,23 @@
+appId: ${APP_ID}
+name: Challenge a score
+tags:
+  - home
+---
+- runFlow: subflows/launch-fresh.yaml
+# The launch table sends a signed-out person to screen 1 (S1-1), whatever
+# waits for them in the game, so a fresh install still stops here.
+- assertVisible: "Compete on Anything"
+- takeScreenshot: 01-sign-in
+# Still waiting on a sign-in test hook: from Home, tap a scored row on
+# another member's game (G-5) and assert Ask to challenge names the score,
+# says what happens next with the lengths from the settings (C-1), and
+# refuses a second ask with "This score was already challenged." (C-2).
+# Then, as another member, open the "Vote: should Jonas prove this run?" row
+# and assert the count line, that "Cast vote" sends one vote and the choice
+# cannot be changed after it (C-7), and that the challenged person has no
+# vote screen (C-8). As the challenged person, assert "Send proof" is grey
+# until a photo or words are added (C-10), that sending opens the vote on
+# the proof (C-12), and that the crew then sees the number and the proof
+# (C-13). Last, assert the result says "The run stands" or "The run is
+# struck", that a strike crosses the points out (C-17), and that the number
+# is private again afterwards (C-18). One takeScreenshot after each screen.

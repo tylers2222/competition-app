@@ -19,8 +19,17 @@ import { parseCallStatus } from './errors';
 import type { CallStatus } from './errors';
 import type { ProfileAnswers } from './model';
 import type {
+  AnswerRequestResult,
+  AskChallengeResult,
+  AskRequestResult,
+  CastVoteResult,
+  ChallengePreview,
+  ChallengeView,
+  ChallengeVote,
   DailyTotal,
+  DebtView,
   GameBoard,
+  GameResult,
   ItemKey,
   LogTaskInput,
   LogTaskResult,
@@ -28,9 +37,19 @@ import type {
   MyDay,
   MyItemDetail,
   MyMultipliers,
+  MyProfileView,
+  PastGames,
+  PotChoiceResult,
+  PotChoiceView,
+  RequestOptions,
+  RequestPeriod,
+  RequestPreview,
   ScoringConfig,
+  ShownData,
   SubmitTotalsResult,
   TaskResult,
+  WhatWaits,
+  WriteStatus,
 } from './scoring';
 import { signedInUserIdFrom } from './session';
 import { sessionStorage } from './store';
@@ -645,4 +664,218 @@ async function callScoring<K extends ScoringFunction>(
   if (!data) throw new Error(`${name} returned nothing`);
 
   return data;
+}
+
+// ------------------------------------------------------------- slice 2
+
+/**
+ * The challenge, the data request, the end of a game and You, as named calls
+ * on `~/scratch/home/build/slice2-api.md`. Each database function returns one
+ * jsonb object, so these go through the same one parse path as slice 1.
+ *
+ * None of them takes an amount, a length or a window: the stage lengths come
+ * back from `challengePreview`, the answer window from `requestOptions` and
+ * every amount from the game (C-1, N-2, SC-12).
+ */
+
+/** J1.1's "what waits" rows, and whether J4.1 is still to be shown (W-1). */
+export async function whatWaits(gameId: string): Promise<WhatWaits> {
+  return callScoring('what_waits', { p_game_id: gameId });
+}
+
+/** J2.2, and the answer to "can this night be challenged?" (G-5, R-6). */
+export async function challengePreview(scoredItemId: string): Promise<ChallengePreview> {
+  return callScoring('challenge_preview', { p_scored_item_id: scoredItemId });
+}
+
+/** J2.3 to J2.7: one challenge, at whichever stage it is. */
+export async function challengeView(challengeId: string): Promise<ChallengeView> {
+  return callScoring('challenge_view', { p_challenge_id: challengeId });
+}
+
+/** J2.2's "Ask the crew". The asker's yes is written with it (C-4). */
+export async function askChallenge(scoredItemId: string): Promise<AskChallengeResult> {
+  return callScoring('ask_challenge', { p_scored_item_id: scoredItemId });
+}
+
+/** J2.3 and J2.6's "Cast vote". One vote per stage, and it cannot change (C-7). */
+export async function castChallengeVote(
+  challengeId: string,
+  vote: ChallengeVote,
+): Promise<CastVoteResult> {
+  return callScoring('cast_challenge_vote', { p_challenge_id: challengeId, p_vote: vote });
+}
+
+/**
+ * J2.5's "Send proof". A photo, words, or both; neither is refused (C-11), and
+ * sending ends the proof stage at once (C-12).
+ */
+export async function sendChallengeProof(
+  challengeId: string,
+  photoPath: string | null,
+  body: string | null,
+): Promise<CastVoteResult> {
+  return callScoring('send_challenge_proof', {
+    p_challenge_id: challengeId,
+    p_photo_path: photoPath,
+    p_body: body,
+  });
+}
+
+/** J2.7's "Back to the game": the result has been seen. */
+export async function markChallengeResultSeen(challengeId: string): Promise<WriteStatus> {
+  return callScoring('mark_challenge_result_seen', { p_challenge_id: challengeId });
+}
+
+/** J3.1. */
+export async function requestOptions(
+  gameId: string,
+  ownerUserId: string,
+): Promise<RequestOptions> {
+  return callScoring('request_options', {
+    p_game_id: gameId,
+    p_owner_user_id: ownerUserId,
+  });
+}
+
+/** J3.1's "Ask Jonas". The period is fixed server side at this moment. */
+export async function askDataRequest(
+  gameId: string,
+  ownerUserId: string,
+  item: ItemKey,
+  period: RequestPeriod,
+): Promise<AskRequestResult> {
+  return callScoring('ask_data_request', {
+    p_game_id: gameId,
+    p_owner_user_id: ownerUserId,
+    p_item: item,
+    p_period: period,
+  });
+}
+
+/** J3.2, the owner's side: exactly what the requester would see (R-2). */
+export async function requestPreview(requestId: string): Promise<RequestPreview> {
+  return callScoring('request_preview', { p_request_id: requestId });
+}
+
+/** J3.2's "Show Dan" and "Decline". Showing cannot be undone (R-3). */
+export async function answerDataRequest(
+  requestId: string,
+  answer: 'shown' | 'declined',
+): Promise<AnswerRequestResult> {
+  return callScoring('answer_data_request', { p_request_id: requestId, p_answer: answer });
+}
+
+/** J3.3, the requester's side, for good (R-5). Reading it marks it seen. */
+export async function shownData(requestId: string): Promise<ShownData> {
+  return callScoring('shown_data', { p_request_id: requestId });
+}
+
+/** J4.1, and the screen Past games opens. */
+export async function gameResult(gameId: string): Promise<GameResult> {
+  return callScoring('game_result', { p_game_id: gameId });
+}
+
+/** J4.1 is shown once per player. */
+export async function markGameResultSeen(gameId: string): Promise<WriteStatus> {
+  return callScoring('mark_game_result_seen', { p_game_id: gameId });
+}
+
+/** J4.2, from either side. */
+export async function debtView(debtId: string): Promise<DebtView> {
+  return callScoring('debt_view', { p_debt_id: debtId });
+}
+
+/** J4.2's "Mark as paid". Only the payer (P-3). */
+export async function markDebtPaid(debtId: string): Promise<WriteStatus> {
+  return callScoring('mark_debt_paid', { p_debt_id: debtId });
+}
+
+/** J4.2's "I got it". Only the payee, and only after it is marked (P-3). */
+export async function confirmDebt(debtId: string): Promise<WriteStatus> {
+  return callScoring('confirm_debt', { p_debt_id: debtId });
+}
+
+/** J4.3. */
+export async function potChoiceView(gameId: string): Promise<PotChoiceView> {
+  return callScoring('pot_choice_view', { p_game_id: gameId });
+}
+
+/**
+ * J4.3 has been shown to this player for this game, so it does not open
+ * itself again (its row on Home stays until they choose, W-1). Idempotent,
+ * and a row on the server rather than a set in this process, so it survives
+ * a relaunch.
+ */
+export async function markPotChoiceSeen(gameId: string): Promise<WriteStatus> {
+  return callScoring('mark_pot_choice_seen', { p_game_id: gameId });
+}
+
+/** J4.3's "Play". The amount is the game's, never the screen's (N-2). */
+export async function setPotChoice(
+  gameId: string,
+  inPot: boolean,
+): Promise<PotChoiceResult> {
+  return callScoring('set_pot_choice', { p_game_id: gameId, p_in_pot: inPot });
+}
+
+/** J4.4. */
+export async function myProfileView(crewId: string): Promise<MyProfileView> {
+  return callScoring('my_profile_view', { p_crew_id: crewId });
+}
+
+/** J4.4 > Past games (Y-3). */
+export async function pastGames(crewId: string): Promise<PastGames> {
+  return callScoring('past_games', { p_crew_id: crewId });
+}
+
+/**
+ * J4.4's goal and weight. A change counts from the next game, because this
+ * game's targets were frozen when it started (Y-1). Either argument may be
+ * null, which leaves that answer alone.
+ *
+ * The photo is not here: `users.photo_path` is one of the columns the app
+ * writes straight to its own row, so `finishPhotoStep` already replaces it
+ * everywhere a face is shown (Y-2).
+ */
+export async function setMyProfile(
+  goal: 'cut' | 'bulk' | 'maintain' | null,
+  weightKg: number | null,
+): Promise<WriteStatus> {
+  return callScoring('set_my_profile', { p_goal: goal, p_weight_kg: weightKg });
+}
+
+const CHALLENGE_PROOF_BUCKET = 'challenge-proofs';
+
+/**
+ * J2.4's "Add a photo". The bucket is private and, as with a task's proof, a
+ * storage rule allows writing only inside a folder named after your own
+ * account. A new name each time: proof cannot be changed after it is sent
+ * (C-11), so one upload must never overwrite another.
+ */
+export async function saveChallengeProofPhoto(bytes: Uint8Array): Promise<string> {
+  const userId = await getSignedInUserId();
+
+  if (!userId) throw new Error('not signed in');
+
+  const path = `${userId}/${randomName()}.jpg`;
+
+  const { error } = await supabase.storage.from(CHALLENGE_PROOF_BUCKET).upload(path, bytes, {
+    contentType: 'image/jpeg',
+    upsert: false,
+  });
+
+  if (error) throw error;
+
+  return path;
+}
+
+/**
+ * The crew may read a challenge proof only while the challenge is in its proof
+ * or voting stage (C-13), so a signed URL asked for outside that window fails.
+ */
+export async function signedChallengeProofUrls(
+  paths: string[],
+): Promise<Record<string, string>> {
+  return signedUrls(CHALLENGE_PROOF_BUCKET, paths);
 }

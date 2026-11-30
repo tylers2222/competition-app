@@ -10,17 +10,34 @@
  * loose `Json`. One contract, one set of types, read by both files.
  */
 import type {
+  AnswerRequestResult,
+  AskChallengeResult,
+  AskRequestResult,
+  CastVoteResult,
+  ChallengePreview,
+  ChallengeView,
   DailyTotal,
+  DebtView,
   GameBoard,
+  GameResult,
   LogTaskResult,
   MemberGame,
   MyDay,
   MyItemDetail,
   MyMultipliers,
+  MyProfileView,
+  PastGames,
+  PotChoiceResult,
+  PotChoiceView,
+  RequestOptions,
+  RequestPreview,
   ScoringConfig,
+  ShownData,
   SubmitTotalsResult,
   TaskProof,
   TaskResult,
+  WhatWaits,
+  WriteStatus,
 } from './scoring';
 
 export type Database = {
@@ -176,6 +193,110 @@ export type Database = {
       member_game: {
         Args: { p_game_id: string; p_user_id: string };
         Returns: MemberGame;
+      };
+
+      // ---- home slice 2. One jsonb object each, as above.
+
+      ask_challenge: {
+        Args: { p_scored_item_id: string };
+        Returns: AskChallengeResult;
+      };
+      cast_challenge_vote: {
+        Args: { p_challenge_id: string; p_vote: string };
+        Returns: CastVoteResult;
+      };
+      send_challenge_proof: {
+        Args: {
+          p_challenge_id: string;
+          p_photo_path: string | null;
+          p_body: string | null;
+        };
+        Returns: CastVoteResult;
+      };
+      mark_challenge_result_seen: {
+        Args: { p_challenge_id: string };
+        Returns: WriteStatus;
+      };
+      ask_data_request: {
+        Args: {
+          p_game_id: string;
+          p_owner_user_id: string;
+          p_item: string;
+          p_period: string;
+        };
+        Returns: AskRequestResult;
+      };
+      answer_data_request: {
+        Args: { p_request_id: string; p_answer: string };
+        Returns: AnswerRequestResult;
+      };
+      mark_game_result_seen: {
+        Args: { p_game_id: string };
+        Returns: WriteStatus;
+      };
+      set_pot_choice: {
+        Args: { p_game_id: string; p_in_pot: boolean };
+        Returns: PotChoiceResult;
+      };
+      mark_pot_choice_seen: {
+        Args: { p_game_id: string };
+        Returns: WriteStatus;
+      };
+      mark_debt_paid: {
+        Args: { p_debt_id: string };
+        Returns: WriteStatus;
+      };
+      confirm_debt: {
+        Args: { p_debt_id: string };
+        Returns: WriteStatus;
+      };
+      set_my_profile: {
+        Args: { p_goal: string | null; p_weight_kg: number | null };
+        Returns: WriteStatus;
+      };
+      what_waits: {
+        Args: { p_game_id: string };
+        Returns: WhatWaits;
+      };
+      challenge_preview: {
+        Args: { p_scored_item_id: string };
+        Returns: ChallengePreview;
+      };
+      challenge_view: {
+        Args: { p_challenge_id: string };
+        Returns: ChallengeView;
+      };
+      request_options: {
+        Args: { p_game_id: string; p_owner_user_id: string };
+        Returns: RequestOptions;
+      };
+      request_preview: {
+        Args: { p_request_id: string };
+        Returns: RequestPreview;
+      };
+      shown_data: {
+        Args: { p_request_id: string };
+        Returns: ShownData;
+      };
+      game_result: {
+        Args: { p_game_id: string };
+        Returns: GameResult;
+      };
+      debt_view: {
+        Args: { p_debt_id: string };
+        Returns: DebtView;
+      };
+      pot_choice_view: {
+        Args: { p_game_id: string };
+        Returns: PotChoiceView;
+      };
+      my_profile_view: {
+        Args: { p_crew_id: string };
+        Returns: MyProfileView;
+      };
+      past_games: {
+        Args: { p_crew_id: string };
+        Returns: PastGames;
       };
     };
     Enums: { [_ in never]: never };

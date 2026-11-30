@@ -346,21 +346,38 @@ export type TaskResult = {
 
 // ------------------------------------------------------------- member_game
 
+/** The challenge on one row of a member's game, if there is one (slice 2). */
+export type ChallengeState = {
+  id: string;
+  stage: ChallengeStage;
+  outcome: ChallengeOutcome | null;
+};
+
 /** B-8: points, multipliers and streak lengths only. No value, no reason. */
 export type MemberDayItem = {
   item: ItemKey;
+  /** The parent row a challenge targets. Null when the day has none. */
+  scored_item_id: string | null;
   points: number | null;
   multiplier: number | null;
   streak: number;
   status: ItemStatus;
   at: string | null;
+  /** G-5: whether tapping this row opens Ask to challenge. */
+  challengeable: boolean;
+  challenge: ChallengeState | null;
+  /** Its points were struck, so the row is not "nothing yet" (C-17, X-16). */
+  struck: boolean;
 };
 
 export type MemberDayTask = {
   item: ItemKey;
+  scored_item_id: string;
   points: number | null;
   multiplier: number | null;
   at: string | null;
+  challengeable: boolean;
+  challenge: ChallengeState | null;
 };
 
 export type MemberDay = {
@@ -368,6 +385,29 @@ export type MemberDay = {
   /** The six non-negotiables. */
   items: MemberDayItem[];
   tasks: MemberDayTask[];
+};
+
+/** The caller's own request of this person, so the button can say so (R-1). */
+export type MemberRequest = {
+  request_id: string;
+  item: ItemKey;
+  period: RequestPeriod;
+  answer: RequestAnswer | null;
+  answer_deadline: string;
+  seen_at: string | null;
+};
+
+/** J3.4: the card every player sees on the owner's game, until it ends (R-7). */
+export type DeclineCard = {
+  request_id: string;
+  item: ItemKey;
+  item_name: string;
+  answer: 'declined' | 'not_answered';
+  period: RequestPeriod;
+  asked_at: string;
+  answered_at: string | null;
+  requester_user_id: string;
+  requester_first_name: string | null;
 };
 
 export type MemberGame = {
@@ -378,6 +418,10 @@ export type MemberGame = {
   joint: boolean;
   total: number;
   today: number;
+  /** G-6: whether "Ask to see Jonas's data" may be shown. */
+  can_ask_data: boolean;
+  my_requests: MemberRequest[];
+  declines: DeclineCard[];
   /** Newest first, first_day..today (G-3). */
   days: MemberDay[];
 };
@@ -476,3 +520,499 @@ export function proofLinkFrom(typed: string): TaskProof | null {
 
   return url.length > 2048 ? null : { kind: 'link', url };
 }
+
+// ===========================================================================
+// Slice 2: the challenge, the data request, the end of a game and You.
+//
+// Same rule as above: these are the shapes the database functions return,
+// transcribed once, with the server's own snake_case keys. Nothing here holds
+// a length, a window or an amount: the stage lengths come from
+// `challenge_preview`, the answer window from `request_options`, and every
+// amount from the game (C-1, N-2, SC-12).
+// ===========================================================================
+
+/** Somebody the screen shows a face and a name for. */
+export type Person = {
+  user_id: string;
+  first_name: string | null;
+  photo_path: string | null;
+};
+
+// ------------------------------------------------------------- the challenge
+
+export type ChallengeStage = 'asking' | 'proof' | 'voting' | 'closed';
+
+export type ChallengeOutcome = 'not_challenged' | 'kept' | 'struck';
+
+/** `yes`/`no` in the asking stage, `keep`/`strike` in the voting stage. */
+export type ChallengeVote = 'yes' | 'no' | 'keep' | 'strike';
+
+/** Why a score cannot be challenged (G-5, C-2, C-3). Null means it can. */
+export type ChallengeRefusal =
+  | 'not_found'
+  | 'not_allowed'
+  | 'own_score'
+  | 'game_not_running'
+  | 'struck'
+  | 'no_points'
+  | 'already_challenged';
+
+/** The three stage lengths, from the settings. */
+export type ChallengeSteps = {
+  asking_hours: number;
+  proof_hours: number;
+  voting_hours: number;
+};
+
+/** J2.2. Also the answer to "can this night be challenged?" (R-6). */
+export type ChallengePreview = {
+  scored_item_id: string;
+  game_id: string;
+  challengeable: boolean;
+  refusal: ChallengeRefusal | null;
+  item: ItemKey;
+  item_name: string;
+  local_date: string;
+  is_task: boolean;
+  points: number;
+  multiplier: number | null;
+  struck: boolean;
+  at: string | null;
+  status: ItemStatus;
+  challenged: Person;
+  steps: ChallengeSteps;
+};
+
+/** A piece of proof a task was logged with, as the crew may read it. */
+export type ProofItem = {
+  kind: 'photo' | 'link';
+  path: string | null;
+  url: string | null;
+};
+
+/** What the challenged person sent (C-11). */
+export type ChallengeProof = {
+  photo_path: string | null;
+  body: string | null;
+  sent_at: string;
+};
+
+/**
+ * The private side of a challenged score, which is readable from the proof
+ * stage until the challenge closes and at no other time (C-13, C-18, B-11).
+ * `challenge_view.evidence` is null outside that window — and for a day
+ * challenge `kind` and the task fields are null, because there is no task.
+ */
+export type ChallengeEvidence = {
+  /** The challenged day's own total, in the item's unit. Null for a task. */
+  value: number | null;
+  at: string | null;
+  kind: TaskKind | null;
+  description: string | null;
+  target_value: number | null;
+  actual_value: number | null;
+  unit: string | null;
+  task_proofs: ProofItem[];
+  proof: ChallengeProof | null;
+};
+
+/** The counts, once the challenge has closed and not before (J2.3, J2.7). */
+export type ChallengeResultCounts = {
+  yes: number;
+  no: number;
+  keep: number;
+  strike: number;
+};
+
+/** J2.3, J2.4, J2.5, J2.6 and J2.7: one challenge at whichever stage it is. */
+export type ChallengeView = {
+  challenge_id: string;
+  game_id: string;
+  scored_item_id: string;
+  stage: ChallengeStage;
+  outcome: ChallengeOutcome | null;
+  /** Null once it has closed. */
+  stage_ends_at: string | null;
+  closed_at: string | null;
+  item: ItemKey;
+  item_name: string;
+  local_date: string;
+  is_task: boolean;
+  points: number;
+  multiplier: number | null;
+  struck: boolean;
+  challenged: Person;
+  asker: { user_id: string; first_name: string | null };
+  i_am_challenged: boolean;
+  has_proof: boolean;
+  can_vote: boolean;
+  my_asking_vote: 'yes' | 'no' | null;
+  my_voting_vote: 'keep' | 'strike' | null;
+  eligible: number;
+  voted: number;
+  result: ChallengeResultCounts | null;
+  seen: boolean;
+  /**
+   * The three stage lengths of this game's settings, so every stage can say
+   * how long the next one is ("gets 24 h to show proof") without a second
+   * call and without a number of its own (C-1, SC-12).
+   */
+  steps: ChallengeSteps;
+  evidence: ChallengeEvidence | null;
+};
+
+// ---------------------------------------------------------- the data request
+
+export type RequestPeriod = 'today' | 'game_so_far';
+
+export type RequestAnswer = 'shown' | 'declined' | 'not_answered';
+
+/** One day of what the owner showed, or would show (R-2). */
+export type RequestRow = {
+  local_date: string;
+  value: number | null;
+  points: number | null;
+  /** The day's parent row, so a shown night can be challenged (R-6). */
+  scored_item_id: string | null;
+  status: ItemStatus;
+};
+
+/** J3.1. `periods` carries the days each choice stands for right now. */
+export type RequestOptions = {
+  game_id: string;
+  can_ask: boolean;
+  owner: Person;
+  answer_window_hours: number;
+  periods: { period: RequestPeriod; first_day: string; last_day: string }[];
+  items: {
+    item: ItemKey;
+    name: string;
+    sort_order: number;
+    /** R-1: one open request per owner and item. */
+    open_request_id: string | null;
+    /** R-1: the periods this person has already answered for. */
+    answered_periods: RequestPeriod[];
+  }[];
+};
+
+/** J3.2, the owner's side: exactly what the requester would see (R-2). */
+export type RequestPreview = {
+  request_id: string;
+  game_id: string;
+  item: ItemKey;
+  item_name: string;
+  unit: string;
+  period: RequestPeriod;
+  first_day: string;
+  last_day: string;
+  asked_at: string;
+  answer_deadline: string;
+  answer: RequestAnswer | null;
+  answered_at: string | null;
+  requester: Person;
+  rows: RequestRow[];
+};
+
+/** J3.3, the requester's side, for good (R-5). */
+export type ShownData = {
+  request_id: string;
+  game_id: string;
+  item: ItemKey;
+  item_name: string;
+  unit: string;
+  period: RequestPeriod;
+  first_day: string;
+  last_day: string;
+  answered_at: string | null;
+  owner: Person;
+  rows: RequestRow[];
+};
+
+// ------------------------------------------- the end of a game and the pot
+
+export type Outcome = 'winner' | 'loser' | 'neither';
+
+export type FinalPlace = Person & {
+  place: number;
+  outcome: Outcome;
+  final_points: number;
+  in_pot: boolean;
+};
+
+export type DebtSummary = {
+  debt_id: string;
+  amount_cents: number;
+  currency: string;
+  marked_paid_at: string | null;
+  confirmed_at: string | null;
+};
+
+/** J4.1. `players` is empty until the results are frozen (E-1). */
+export type GameResult = {
+  crew: { id: string; name: string };
+  game: {
+    id: string;
+    starts_at: string;
+    ends_at: string;
+    first_day: string;
+    last_day: string;
+    state: GameState;
+    results_frozen_at: string | null;
+    buy_in_cents: number;
+    currency: string;
+  };
+  me: string;
+  seen_at: string | null;
+  players: FinalPlace[];
+  pot: {
+    buy_in_cents: number;
+    currency: string;
+    players: number;
+    players_in_pot: number;
+    total_cents: number;
+  };
+  my_debts: {
+    owing: (DebtSummary & { payee_user_id: string; payee_first_name: string | null })[];
+    owed: (DebtSummary & { payer_user_id: string; payer_first_name: string | null })[];
+  };
+  next_game: {
+    id: string;
+    first_day: string;
+    last_day: string;
+    buy_in_cents: number;
+    currency: string;
+    pot_window_open: boolean;
+  } | null;
+};
+
+/** J4.2. No payment detail: the app never holds or moves money (P-4). */
+export type DebtView = {
+  debt_id: string;
+  crew: { id: string; name: string };
+  game: { id: string; first_day: string; last_day: string };
+  i_am: 'payer' | 'payee' | 'player';
+  payer: Person;
+  payee: Person;
+  amount_cents: number;
+  currency: string;
+  marked_paid_at: string | null;
+  confirmed_at: string | null;
+  pot: {
+    buy_in_cents: number;
+    currency: string;
+    players: number;
+    players_in_pot: number;
+    payee_takes_cents: number;
+  };
+};
+
+/** J4.3. `my_choice` null is "has not chosen", which is out once closed (N-1). */
+export type PotChoiceView = {
+  crew: { id: string; name: string };
+  game: {
+    id: string;
+    starts_at: string;
+    ends_at: string;
+    first_day: string;
+    last_day: string;
+    state: GameState;
+    buy_in_cents: number;
+    currency: string;
+  };
+  is_first_game: boolean;
+  window_open: boolean;
+  window_ends_at: string | null;
+  my_choice: boolean | null;
+  /** When this screen last opened itself for this player (J4.3, once). */
+  seen_at: string | null;
+  players: number;
+  players_in_pot: number;
+};
+
+/** J4.4. Your own goal and weight; nobody else ever reads them (X-7). */
+export type MyProfileView = {
+  me: {
+    user_id: string;
+    first_name: string | null;
+    last_name: string | null;
+    photo_path: string | null;
+  };
+  profile: {
+    goal: 'cut' | 'bulk' | 'maintain' | null;
+    weight_kg: number | null;
+    birth_year: number | null;
+    sex: 'female' | 'male' | null;
+  };
+  crew: { id: string; name: string };
+  sources: { item: ItemKey; name: string; source: 'apple_health' }[];
+  game: {
+    id: string;
+    first_day: string;
+    last_day: string;
+    state: GameState;
+    buy_in_cents: number;
+    currency: string;
+  } | null;
+  pot: {
+    amount_cents: number;
+    currency: string;
+    in_pot: boolean | null;
+    window_open: boolean;
+  } | null;
+  past_games: number;
+};
+
+/** J4.4 > Past games (Y-3), newest first. */
+export type PastGames = {
+  games: {
+    game_id: string;
+    first_day: string;
+    last_day: string;
+    ends_at: string;
+    results_frozen_at: string | null;
+    my_place: number | null;
+    my_outcome: Outcome | null;
+    my_points: number | null;
+    players: number;
+    winners: { user_id: string; first_name: string | null }[];
+  }[];
+};
+
+// ---------------------------------------------------------- what waits (6.6)
+
+/**
+ * One row per thing that waits for you, soonest deadline first, then newest.
+ * `kind` says which screen the row opens and which of these fields it carries
+ * (SPEC 6.6). A row is here exactly while its condition holds (W-1).
+ */
+export type WaitingRow =
+  | {
+      kind: 'challenge_vote';
+      challenge_id: string;
+      item: ItemKey;
+      item_name: string;
+      local_date: string;
+      points: number;
+      challenged_user_id: string;
+      challenged_first_name: string | null;
+      asker_first_name: string | null;
+      deadline_at: string;
+    }
+  | {
+      kind: 'challenge_proof';
+      challenge_id: string;
+      item: ItemKey;
+      item_name: string;
+      local_date: string;
+      points: number;
+      asker_first_name: string | null;
+      deadline_at: string;
+    }
+  | {
+      kind: 'challenge_proof_vote';
+      challenge_id: string;
+      item: ItemKey;
+      item_name: string;
+      local_date: string;
+      points: number;
+      challenged_user_id: string;
+      challenged_first_name: string | null;
+      has_proof: boolean;
+      deadline_at: string;
+    }
+  | {
+      kind: 'challenge_result';
+      challenge_id: string;
+      item: ItemKey;
+      item_name: string;
+      local_date: string;
+      outcome: ChallengeOutcome;
+      challenged_user_id: string;
+      challenged_first_name: string | null;
+      deadline_at: null;
+    }
+  | {
+      kind: 'data_request';
+      request_id: string;
+      item: ItemKey;
+      item_name: string;
+      period: RequestPeriod;
+      first_day: string;
+      last_day: string;
+      requester_user_id: string;
+      requester_first_name: string | null;
+      deadline_at: string;
+    }
+  | {
+      kind: 'data_request_answered';
+      request_id: string;
+      item: ItemKey;
+      item_name: string;
+      period: RequestPeriod;
+      answer: RequestAnswer;
+      owner_user_id: string;
+      owner_first_name: string | null;
+      deadline_at: null;
+    }
+  | {
+      kind: 'debt_owed';
+      debt_id: string;
+      game_id: string;
+      payee_user_id: string;
+      payee_first_name: string | null;
+      amount_cents: number;
+      currency: string;
+      deadline_at: null;
+    }
+  | {
+      kind: 'debt_confirm';
+      debt_id: string;
+      game_id: string;
+      payer_user_id: string;
+      payer_first_name: string | null;
+      amount_cents: number;
+      currency: string;
+      deadline_at: null;
+    }
+  | {
+      kind: 'pot_choice';
+      game_id: string;
+      amount_cents: number;
+      currency: string;
+      deadline_at: string;
+    };
+
+export type WhatWaits = {
+  rows: WaitingRow[];
+  /** J4.1 opens on the first open after a game ends, once per player. */
+  result_unseen: boolean;
+  /**
+   * J4.3 opens on the first open of a game whose pot choice is open and
+   * unmade. Its own row above stays until the choice is made (W-1), so this
+   * is the one that says whether the screen shows itself — and it is a row
+   * on the server, so it survives a relaunch.
+   */
+  pot_choice_unseen: boolean;
+};
+
+// ------------------------------------------------- what the app writes (J2–J4)
+
+/**
+ * A write's answer. `ok`, or why not. The app shows the message for the
+ * reason; an unknown name is treated as a plain failure, as in slice 1.
+ */
+export type WriteStatus = { status: string };
+
+export type AskChallengeResult = {
+  status: string;
+  challenge_id?: string | null;
+  stage?: ChallengeStage | null;
+};
+
+export type CastVoteResult = { status: string; stage?: ChallengeStage | null };
+
+export type AskRequestResult = { status: string; request_id?: string | null };
+
+export type AnswerRequestResult = { status: string; answer?: RequestAnswer | null };
+
+export type PotChoiceResult = { status: string; in_pot?: boolean | null };

@@ -868,6 +868,13 @@ describe("A member's game", () => {
   function memberRow(over: Partial<MemberDayItem> = {}): MemberDayItem {
     return {
       item: 'sleep',
+      // Slice 2's challenge tap. The copy of a row does not read it: a row's
+      // words are its points, its chip and its streak, whatever the crew may
+      // tap (G-1).
+      scored_item_id: null,
+      challengeable: false,
+      challenge: null,
+      struck: false,
       points: 12,
       multiplier: 1.5,
       streak: 4,

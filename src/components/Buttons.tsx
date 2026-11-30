@@ -44,6 +44,35 @@ export function PrimaryButton({ label, onPress, disabled, busy }: PrimaryProps) 
   );
 }
 
+/**
+ * The frame's grey capsule: "Ask to see Jonas's data" (J2.1) and "Challenge
+ * a night" (J3.3). Same metrics as the yellow one, so the two stack without
+ * a jump, and white on grey rather than the one yellow (X-2).
+ */
+export function SecondaryButton({ label, onPress, disabled, busy }: PrimaryProps) {
+  const inactive = disabled || busy;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: Boolean(inactive), busy: Boolean(busy) }}
+      disabled={inactive}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.secondary,
+        inactive && styles.primaryInactive,
+        pressed && !inactive && styles.pressed,
+      ]}>
+      {busy ? (
+        <ActivityIndicator color={color.label} />
+      ) : (
+        <Text style={styles.secondaryLabel}>{label}</Text>
+      )}
+    </Pressable>
+  );
+}
+
 type TextProps = {
   label: string;
   onPress: () => void;
@@ -96,6 +125,18 @@ const styles = StyleSheet.create({
   },
   primaryLabel: {
     color: color.onTint,
+    fontSize: text.body,
+    fontWeight: '600',
+  },
+  secondary: {
+    height: BUTTON_HEIGHT,
+    borderRadius: radius.capsule,
+    backgroundColor: color.cell,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryLabel: {
+    color: color.label,
     fontSize: text.body,
     fontWeight: '600',
   },

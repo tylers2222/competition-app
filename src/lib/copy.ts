@@ -15,6 +15,9 @@
  * states the moment it reads at rather than depending on the machine's.
  */
 import {
+  type ChallengeOutcome,
+  type ChallengeStage,
+  type ChallengeSteps,
   type DayItem,
   type GameBoard,
   type ItemKey,
@@ -23,9 +26,13 @@ import {
   type MultiplierRow,
   type MultiplierStep,
   type NextStep,
+  type Outcome,
+  type RequestAnswer,
+  type RequestPeriod,
   type ScoringConfig,
   type ScoringItem,
   type Target,
+  type WaitingRow,
   itemsInBucket,
 } from './scoring';
 
@@ -848,19 +855,35 @@ export function memberSubtitle(
   now: Date,
   timeZone?: string,
 ): string {
+  // C-17: a struck score is not "nothing yet"; it is a score the crew took.
+  if (row.struck) return 'Struck';
+
   if (firstStepDays !== null && row.streak >= firstStepDays) {
     return streakLine(item.day_word, row.streak);
   }
 
-  switch (row.status) {
+  return sourceSubtitle(item, row.status, row.at, now, timeZone);
+}
+
+/**
+ * Where a score came from, with no number in it: "From Health, this
+ * morning", "Counting", "Not logged". It is the subtitle of a member's row
+ * and of the challenged score on every screen of journey 2 (G-1, C-13).
+ */
+export function sourceSubtitle(
+  item: ScoringItem,
+  status: ItemStatus,
+  at: string | null,
+  now: Date,
+  timeZone?: string,
+): string {
+  switch (status) {
     case 'final': {
       if (item.measured_by === 'person') return 'Logged';
 
       // The frame puts a time on the run and not on the night's sleep: a
       // workout happened at a moment, a day's steps did not (J2.1, J5.5).
-      return item.shows_time && row.at
-        ? `From Health, ${whenWords(row.at, now, timeZone)}`
-        : 'From Health';
+      return item.shows_time && at ? `From Health, ${whenWords(at, now, timeZone)}` : 'From Health';
     }
 
     case 'so_far':
@@ -875,10 +898,820 @@ export function memberSubtitle(
   }
 }
 
-/** The footnote on a member's game, in slice 1 (no challenge tap yet). */
-export function memberFootnote(firstName: string | null): string {
-  const name = firstName?.trim();
-  const whose = name ? `${name}'s` : 'Their';
+/**
+ * The footnote on a member's game. The middle sentence is slice 2's challenge
+ * tap, and it is dropped when no row on the screen can be challenged: an
+ * ended game, or a day where every score is already challenged or struck
+ * (G-5).
+ */
+export function memberFootnote(firstName: string | null, canChallenge: boolean): string {
+  const tap = canChallenge ? ' Tap a score to challenge it.' : '';
 
-  return `${whose} numbers and proof are private. If the crew strikes a day, the streak built on it ends.`;
+  return (
+    `${possessiveName(firstName)} numbers and proof are private.${tap}` +
+    ' If the crew strikes a day, the streak built on it ends.'
+  );
+}
+
+// ===========================================================================
+// Slice 2: the challenge, the data request, the end of a game and You.
+//
+// Three rules on top of the two above.
+//
+// No pronoun stands for a member. The frame writes "he", "his" and "him"
+// because Jonas is a he; the app knows a crew-mate's first name and nothing
+// else, and `user_profiles.sex` is the caller's own and private (X-7). So
+// every drawn pronoun is rewritten to the name, to the item, or out of the
+// sentence, and the property tests hold that line.
+//
+// Where an item is the object of a sentence with no owner in front of it, it
+// is written as the app names it ("Declined to show Sleep"), because the
+// possessive the frame used there was the pronoun.
+//
+// Money is whole cents and a currency code from the game, never an amount
+// this file knows (N-2).
+// ===========================================================================
+
+/** "Jonas", and what a member with no name is called. */
+function subjectName(firstName: string | null): string {
+  return firstName?.trim() || 'Someone';
+}
+
+/** "Jonas's". Reads the same at the start of a sentence and inside one. */
+function possessiveName(firstName: string | null): string {
+  return `${subjectName(firstName)}'s`;
+}
+
+/** "run", "side project": the item as it reads inside a sentence. */
+function itemWord(itemName: string): string {
+  return itemName.toLowerCase();
+}
+
+// ------------------------------------------------------------------ money
+
+/** The symbol for the currencies a crew can be set to, else none. */
+function currencySymbol(code: string): string | null {
+  switch (code) {
+    case 'USD':
+    case 'AUD':
+    case 'CAD':
+    case 'NZD':
+      return '$';
+    case 'GBP':
+      return '£';
+    case 'EUR':
+      return '€';
+    default:
+      return null;
+  }
+}
+
+/**
+ * "$10", "$10.50", "SEK 99.99". Whole cents in, to the cent out: the
+ * decimals go only when the amount is a whole unit, which is how the frame
+ * writes "$10" and what P-1's "to the cent" needs for everything else.
+ */
+export function moneyText(cents: number, currency: string): string {
+  const code = currency.toUpperCase();
+  const symbol = currencySymbol(code);
+  const whole = Math.round(cents);
+  const size = Math.abs(whole);
+  const amount = size % 100 === 0 ? String(size / 100) : (size / 100).toFixed(2);
+  const sign = whole < 0 ? '−' : '';
+
+  return symbol ? `${sign}${symbol}${amount}` : `${sign}${code} ${amount}`;
+}
+
+// ------------------------------------------------------------- the clock
+
+/** "1 Dec", the day without its weekday. */
+function dayAndMonth(localDate: string): string {
+  const [day, month] = partsOf(localDate, { day: 'numeric', month: 'short' });
+
+  return `${day} ${month}`;
+}
+
+/**
+ * "1 to 13 Dec", and "28 Nov to 13 Dec" across a month. The frame writes one
+ * month name for a range inside one month.
+ */
+export function dayRange(firstDay: string, lastDay: string): string {
+  const [, firstMonth] = partsOf(firstDay, { day: 'numeric', month: 'short' });
+  const [lastDayNumber, lastMonth] = partsOf(lastDay, { day: 'numeric', month: 'short' });
+
+  if (firstMonth === lastMonth) {
+    const [firstDayNumber] = partsOf(firstDay, { day: 'numeric' });
+
+    return `${firstDayNumber} to ${lastDayNumber} ${lastMonth}`;
+  }
+
+  return `${dayAndMonth(firstDay)} to ${dayAndMonth(lastDay)}`;
+}
+
+/** "Northside, 1 to 13 Dec." */
+export function crewAndDates(crewName: string, firstDay: string, lastDay: string): string {
+  return `${crewName}, ${dayRange(firstDay, lastDay)}.`;
+}
+
+/**
+ * How long is left, in the frame's own units: "21 h", then "45 min" inside
+ * the last hour, then "under a minute". Hours and minutes are rounded down,
+ * so a clock never promises time that is not there, and a deadline already
+ * past reads as the smallest amount rather than a negative one.
+ *
+ * The end time is the server's (`stage_ends_at`, `deadline_at`); this only
+ * reads the gap to it.
+ */
+export function timeLeftText(deadlineAt: string, now: Date): string {
+  const minutes = Math.floor((new Date(deadlineAt).getTime() - now.getTime()) / 60_000);
+
+  if (minutes < 1) return 'under a minute';
+
+  if (minutes < 60) return `${minutes} min`;
+
+  return `${Math.floor(minutes / 60)} h`;
+}
+
+/** "Closes in 21 h." */
+export function closesInLine(deadlineAt: string, now: Date): string {
+  return `Closes in ${timeLeftText(deadlineAt, now)}.`;
+}
+
+/** "23 h left." */
+export function timeLeftLine(deadlineAt: string, now: Date): string {
+  return `${capitalised(timeLeftText(deadlineAt, now))} left.`;
+}
+
+/** "Answer in 20 h." */
+export function answerInLine(deadlineAt: string, now: Date): string {
+  return `Answer in ${timeLeftText(deadlineAt, now)}.`;
+}
+
+// ------------------------------------------------- what waits (Home, 6.6)
+
+/** The row's first line. `kind` alone decides it (W-1). */
+export function waitingTitle(row: WaitingRow): string {
+  switch (row.kind) {
+    case 'challenge_vote':
+      return `Vote: ${lowerFirst(askVoteTitle(row.challenged_first_name, row.item_name))}`;
+    case 'challenge_proof':
+      return `Show your proof for your ${itemWord(row.item_name)}`;
+    case 'challenge_proof_vote':
+      return `Vote: ${lowerFirst(proofVoteTitle(row.challenged_first_name, row.item_name))}`;
+    case 'challenge_result':
+      return `${possessiveName(row.challenged_first_name)} ${itemWord(row.item_name)} ${
+        row.outcome === 'struck' ? 'is struck' : 'stands'
+      }`;
+    case 'data_request':
+      return `${subjectName(row.requester_first_name)} asks to see your ${itemWord(row.item_name)}`;
+    case 'data_request_answered':
+      return answeredRowTitle(row.owner_first_name, row.item_name, row.answer);
+    case 'debt_owed':
+      return `You owe ${subjectName(row.payee_first_name)} ${moneyText(row.amount_cents, row.currency)}`;
+    case 'debt_confirm':
+      return `${subjectName(row.payer_first_name)} marked ${moneyText(row.amount_cents, row.currency)} paid`;
+    case 'pot_choice':
+      return 'Choose the pot for this game';
+  }
+}
+
+/** The row's grey second line, or nothing when the row has none drawn. */
+export function waitingSubtitle(row: WaitingRow, now: Date): string | null {
+  switch (row.kind) {
+    case 'challenge_vote':
+      return `${subjectName(row.asker_first_name)} asked. ${closesInLine(row.deadline_at, now)}`;
+    case 'challenge_proof':
+      return timeLeftLine(row.deadline_at, now);
+    case 'challenge_proof_vote':
+      return `${sentProofLine(row.challenged_first_name, row.has_proof)} ${closesInLine(row.deadline_at, now)}`;
+    case 'challenge_result':
+      return 'See the vote.';
+    case 'data_request':
+      return answerInLine(row.deadline_at, now);
+    case 'data_request_answered':
+      return row.answer === 'shown' ? 'Only you see it.' : 'See their game.';
+    case 'debt_owed':
+      return null;
+    case 'debt_confirm':
+      return 'Confirm you got it.';
+    case 'pot_choice':
+      return closesInLine(row.deadline_at, now);
+  }
+}
+
+/** "Jonas showed you Sleep", "Jonas declined", "Jonas didn't answer". */
+function answeredRowTitle(
+  ownerFirstName: string | null,
+  itemName: string,
+  answer: RequestAnswer,
+): string {
+  const owner = subjectName(ownerFirstName);
+
+  if (answer === 'shown') return `${owner} showed you ${itemName}`;
+
+  return answer === 'declined' ? `${owner} declined` : `${owner} didn't answer`;
+}
+
+/** A title reused inside "Vote: …" keeps its sentence shape, not its capital. */
+function lowerFirst(line: string): string {
+  return line.charAt(0).toLowerCase() + line.slice(1);
+}
+
+// -------------------------------------------------- J2.2 Ask to challenge
+
+/** "Challenge Jonas's run?" */
+export function challengeTitle(firstName: string | null, itemName: string): string {
+  return `Challenge ${possessiveName(firstName)} ${itemWord(itemName)}?`;
+}
+
+/** "Run, Sat 5 Dec": the challenged score, on every screen of journey 2. */
+export function challengeRowTitle(itemName: string, localDate: string): string {
+  return `${itemName}, ${shortDay(localDate)}`;
+}
+
+/** One numbered step of "What happens next". */
+export type ChallengeStep = {
+  title: string;
+  body: string;
+};
+
+/**
+ * C-1: the three steps, with the lengths from the settings. Only the proof
+ * step has a length in its words, and it is `steps.proof_hours`, never 24.
+ */
+export function challengeStepList(
+  firstName: string | null,
+  steps: ChallengeSteps,
+): ChallengeStep[] {
+  const name = subjectName(firstName);
+
+  return [
+    {
+      title: 'The crew votes to challenge',
+      body: `Everyone but ${name} says yes or no.`,
+    },
+    {
+      title: `${name} shows proof`,
+      body: `${name} gets ${hoursText(steps.proof_hours)} to add a photo or write what happened.`,
+    },
+    {
+      title: 'The crew votes on the proof',
+      body: 'Keep the points, or strike them.',
+    },
+  ];
+}
+
+/** "24 h", "1 h": a stage length from the settings, in the frame's unit. */
+export function hoursText(hours: number): string {
+  return `${hours} h`;
+}
+
+// --------------------------------------------------- J2.3 Vote to challenge
+
+/** "Should Jonas prove this run?" */
+export function askVoteTitle(firstName: string | null, itemName: string): string {
+  return `Should ${subjectName(firstName)} prove this ${itemWord(itemName)}?`;
+}
+
+/** "Dan wants to challenge it. Closes in 21 h." */
+export function askVoteSubtitle(
+  askerFirstName: string | null,
+  deadlineAt: string | null,
+  now: Date,
+): string {
+  const asked = `${subjectName(askerFirstName)} wants to challenge it.`;
+
+  return deadlineAt ? `${asked} ${closesInLine(deadlineAt, now)}` : asked;
+}
+
+/**
+ * C-1: "If most of you say yes, Jonas gets 24 h to show proof. Nothing is
+ * struck yet."
+ *
+ * The length is the settings', and `challenge_view.steps` carries it. Null is
+ * still allowed for a caller that has no settings to hand: the sentence then
+ * drops the length rather than writing a number of its own (X-14).
+ */
+export function askVoteCaption(firstName: string | null, proofHours: number | null): string {
+  const name = subjectName(firstName);
+
+  const gets =
+    proofHours === null
+      ? `${name} has to show proof`
+      : `${name} gets ${hoursText(proofHours)} to show proof`;
+
+  return `If most of you say yes, ${gets}. Nothing is struck yet.`;
+}
+
+/**
+ * The line for a stage this caller only waits through: the crew while the
+ * challenged person writes, and the challenged person while the crew votes.
+ * Null when this caller has something to do on the screen.
+ */
+export function waitingStageLine(
+  stage: ChallengeStage,
+  iAmChallenged: boolean,
+  firstName: string | null,
+  stageEndsAt: string | null,
+  now: Date,
+): string | null {
+  if (stage === 'proof' && !iAmChallenged) {
+    const left = stageEndsAt ? ` has ${timeLeftText(stageEndsAt, now)} left` : ' has time';
+
+    return `${subjectName(firstName)}${left} to show proof.`;
+  }
+
+  if (stage === 'voting' && iAmChallenged) {
+    const closes = stageEndsAt ? ` ${closesInLine(stageEndsAt, now)}` : '';
+
+    return `Your crew is voting on your proof.${closes}`;
+  }
+
+  if (stage === 'asking' && iAmChallenged) {
+    const closes = stageEndsAt ? ` ${closesInLine(stageEndsAt, now)}` : '';
+
+    return `Your crew is voting on whether you have to show proof.${closes}`;
+  }
+
+  return null;
+}
+
+/** "Jonas has to show proof." */
+export function mustShowProofLine(firstName: string | null): string {
+  return `${subjectName(firstName)} has to show proof.`;
+}
+
+/** "The run keeps its points." */
+export function keepsItsPointsLine(itemName: string): string {
+  return `The ${itemWord(itemName)} keeps its points.`;
+}
+
+/** "1 of 3 have voted", the running count while a stage is open. */
+export function votedCount(voted: number, eligible: number): string {
+  return `${voted} of ${eligible} have voted`;
+}
+
+/** C-4: "1 of 3 have voted. Dan counts as a yes. Jonas can't vote." */
+export function askVoteCountLine(
+  voted: number,
+  eligible: number,
+  askerFirstName: string | null,
+  challengedFirstName: string | null,
+): string {
+  return (
+    `${votedCount(voted, eligible)}. ${subjectName(askerFirstName)} counts as a yes. ` +
+    `${cannotVoteLine(challengedFirstName)}`
+  );
+}
+
+/** C-14: "2 of 4 have voted. Jonas can't vote. A tie keeps the points." */
+export function proofVoteCountLine(
+  voted: number,
+  eligible: number,
+  challengedFirstName: string | null,
+): string {
+  return `${votedCount(voted, eligible)}. ${cannotVoteLine(challengedFirstName)} A tie keeps the points.`;
+}
+
+/** C-8 and C-14: the challenged person never votes on their own score. */
+function cannotVoteLine(firstName: string | null): string {
+  return `${subjectName(firstName)} can't vote.`;
+}
+
+// ------------------------------------------------------- J2.4, J2.5 Proof
+
+/** "Your crew challenged your run. 23 h left." */
+export function proofSubtitle(
+  itemName: string,
+  deadlineAt: string | null,
+  now: Date,
+): string {
+  const challenged = `Your crew challenged your ${itemWord(itemName)}.`;
+
+  return deadlineAt ? `${challenged} ${timeLeftLine(deadlineAt, now)}` : challenged;
+}
+
+/**
+ * C-13: "Until the vote ends, your crew sees the 12.4 km and what you send
+ * here. If you send nothing, they vote without it."
+ *
+ * The value is the challenged person's own, which only this screen and the
+ * vote on the proof may read. A task has no day total, so the sentence names
+ * what was logged instead of a number that is not there (X-15).
+ */
+export function proofCaption(item: ItemKey, value: number | null): string {
+  const seen = value === null ? 'what you logged' : `the ${valueText(item, value)}`;
+
+  return (
+    `Until the vote ends, your crew sees ${seen} and what you send here. ` +
+    'If you send nothing, they vote without it.'
+  );
+}
+
+// ------------------------------------------------- J2.6 Vote on the proof
+
+/** "Is Jonas's run real?" */
+export function proofVoteTitle(firstName: string | null, itemName: string): string {
+  return `Is ${possessiveName(firstName)} ${itemWord(itemName)} real?`;
+}
+
+/** "Jonas sent proof." or "Jonas sent no proof." (C-12). */
+export function sentProofLine(firstName: string | null, hasProof: boolean): string {
+  return `${subjectName(firstName)} sent ${hasProof ? 'proof' : 'no proof'}.`;
+}
+
+/** "Jonas sent proof. Closes in 21 h." */
+export function proofVoteSubtitle(
+  firstName: string | null,
+  hasProof: boolean,
+  deadlineAt: string | null,
+  now: Date,
+): string {
+  const sent = sentProofLine(firstName, hasProof);
+
+  return deadlineAt ? `${sent} ${closesInLine(deadlineAt, now)}` : sent;
+}
+
+/** "Jonas wrote", over the words the challenged person sent. */
+export function wroteLabel(firstName: string | null): string {
+  return `${subjectName(firstName)} wrote`;
+}
+
+/** "The run counts." */
+export function countsLine(itemName: string): string {
+  return `The ${itemWord(itemName)} counts.`;
+}
+
+/** "The run doesn't count." */
+export function doesNotCountLine(itemName: string): string {
+  return `The ${itemWord(itemName)} doesn't count.`;
+}
+
+/** The row's own subtitle once the crew may read the number (C-13). */
+export function evidenceSubtitle(
+  item: ItemKey,
+  value: number | null,
+  description: string | null,
+): string {
+  if (value !== null) return `${valueText(item, value)}, from Health`;
+
+  return description?.trim() || 'Logged';
+}
+
+// ------------------------------------------------------------ J2.7 Result
+
+/** "The run stands" or "The run is struck". */
+export function resultTitle(itemName: string, outcome: ChallengeOutcome): string {
+  return `The ${itemWord(itemName)} ${outcome === 'struck' ? 'is struck' : 'stands'}`;
+}
+
+/** C-6: the one line on what happened, including the stage that never ran. */
+export function resultLine(
+  firstName: string | null,
+  itemName: string,
+  outcome: ChallengeOutcome,
+): string {
+  const whose = possessiveName(firstName);
+
+  if (outcome === 'not_challenged') {
+    return `The crew didn't challenge ${whose} ${itemWord(itemName)}.`;
+  }
+
+  return `The crew voted to ${outcome === 'struck' ? 'strike' : 'keep'} ${whose} points.`;
+}
+
+/** "Challenged by Dan", the row's subtitle on the result. */
+export function challengedByLine(askerFirstName: string | null): string {
+  return `Challenged by ${subjectName(askerFirstName)}`;
+}
+
+/** C-18: "Jonas's proof and numbers are private again." */
+export function resultPrivacyFootnote(firstName: string | null): string {
+  return `${possessiveName(firstName)} proof and numbers are private again.`;
+}
+
+// ------------------------------------------------------- J3.1 Ask to see
+
+/** "See Jonas's numbers" */
+export function askDataTitle(firstName: string | null): string {
+  return `See ${possessiveName(firstName)} numbers`;
+}
+
+/** "Pick one thing. Jonas decides." */
+export function askDataSubtitle(firstName: string | null): string {
+  return `Pick one thing. ${subjectName(firstName)} decides.`;
+}
+
+/** R-1 and J3.4: "Jonas can show you or decline. If Jonas declines, the crew sees it." */
+export function askDataCaption(firstName: string | null): string {
+  const name = subjectName(firstName);
+
+  return `${name} can show you or decline. If ${name} declines, the crew sees it.`;
+}
+
+/** "Ask Jonas", the button and the nav title. */
+export function askPersonLabel(firstName: string | null): string {
+  return `Ask ${subjectName(firstName)}`;
+}
+
+/** "Today" and "This game so far", the two periods a request can name. */
+export function periodLabel(period: RequestPeriod): string {
+  return period === 'today' ? 'Today' : 'This game so far';
+}
+
+/** "This game so far, 1 to 5 Dec." and "Today, 5 Dec." */
+export function periodLine(period: RequestPeriod, firstDay: string, lastDay: string): string {
+  const days = firstDay === lastDay ? dayAndMonth(lastDay) : dayRange(firstDay, lastDay);
+
+  return `${periodLabel(period)}, ${days}.`;
+}
+
+// -------------------------------------------------- J3.2 Show or decline
+
+/** "Dan asks to see your sleep" */
+export function showOrDeclineTitle(requesterFirstName: string | null, itemName: string): string {
+  return `${subjectName(requesterFirstName)} asks to see your ${itemWord(itemName)}`;
+}
+
+/** "What Dan would see" (R-2). */
+export function wouldSeeLabel(requesterFirstName: string | null): string {
+  return `What ${subjectName(requesterFirstName)} would see`;
+}
+
+/**
+ * R-3: "If you show it, Dan can see these nights for good. If you decline,
+ * your crew sees that you declined. Your points stay the same either way."
+ *
+ * "nights" is `scoring_items.day_word`, so sleep says nights and the rest
+ * say days without this file deciding which.
+ */
+export function showDeclineCaption(
+  requesterFirstName: string | null,
+  dayWordPlural: string,
+): string {
+  return (
+    `If you show it, ${subjectName(requesterFirstName)} can see these ${dayWordPlural} for good. ` +
+    'If you decline, your crew sees that you declined. Your points stay the same either way.'
+  );
+}
+
+/** "Show Dan" */
+export function showPersonLabel(requesterFirstName: string | null): string {
+  return `Show ${subjectName(requesterFirstName)}`;
+}
+
+// -------------------------------------------------------------- J3.3 Shown
+
+/** "Jonas's sleep" */
+export function shownTitle(ownerFirstName: string | null, itemName: string): string {
+  return `${possessiveName(ownerFirstName)} ${itemWord(itemName)}`;
+}
+
+/** R-5: "Jonas showed you this. Only you see it." */
+export function shownSubtitle(ownerFirstName: string | null): string {
+  return `${subjectName(ownerFirstName)} showed you this. Only you see it.`;
+}
+
+/** The noun an item's own numbers go by: "hours", "steps", "calories". */
+export function valueNoun(item: ItemKey): string {
+  return PRIVATE_NOUN[item];
+}
+
+/** R-5: "Hours on top, points underneath. Jonas's target is private, so it is not shown." */
+export function shownCaption(ownerFirstName: string | null, item: ItemKey): string {
+  return (
+    `${capitalised(valueNoun(item))} on top, points underneath. ` +
+    `${possessiveName(ownerFirstName)} target is private, so it is not shown.`
+  );
+}
+
+// ------------------------------------------------- J3.4 The decline card
+
+/** R-7: "Declined to show Sleep", "Didn't answer Dan's request for Sleep". */
+export function declineCardTitle(
+  itemName: string,
+  answer: 'declined' | 'not_answered',
+  requesterFirstName: string | null,
+): string {
+  if (answer === 'declined') return `Declined to show ${itemName}`;
+
+  return `Didn't answer ${possessiveName(requesterFirstName)} request for ${itemName}`;
+}
+
+/** "Dan asked today, for this game so far." */
+export function declineCardLine(
+  requesterFirstName: string | null,
+  askedAt: string,
+  period: RequestPeriod,
+  now: Date,
+  timeZone?: string,
+): string {
+  const when = whenWords(askedAt, now, timeZone);
+
+  return `${subjectName(requesterFirstName)} asked ${when}, for ${lowerFirst(periodLabel(period))}.`;
+}
+
+// ------------------------------------------------------- J4.1 Game result
+
+/** E-2: "Priya won", "You won", "Priya and Tyler won". */
+export function winnerHeadline(names: readonly string[]): string {
+  return names.length === 0 ? 'Nobody won' : `${nameList(names)} won`;
+}
+
+/** The subtitle on a final place: "Winner", "Last place", or nothing. */
+export function outcomeLabel(outcome: Outcome): string | null {
+  if (outcome === 'winner') return 'Winner';
+
+  return outcome === 'loser' ? 'Last place' : null;
+}
+
+/** "You owe Priya", the row on the result (P-3). */
+export function owedRowLabel(payeeFirstName: string | null): string {
+  return `You owe ${subjectName(payeeFirstName)}`;
+}
+
+/** "Dan owes you". */
+export function owingRowLabel(payerFirstName: string | null): string {
+  return `${subjectName(payerFirstName)} owes you`;
+}
+
+/** P-4: "Pay Priya yourself, then mark it paid." */
+export function owedCaption(payeeFirstName: string | null): string {
+  return `Pay ${subjectName(payeeFirstName)} yourself, then mark it paid.`;
+}
+
+/** The same line from the other side: "Dan pays you, then you confirm it." */
+export function owingCaption(payerFirstName: string | null): string {
+  return `${subjectName(payerFirstName)} pays you, then you confirm it.`;
+}
+
+// --------------------------------------------------------------- J4.2 Debt
+
+/** "You owe Priya $10", "Dan owes you $10", "Dan owes Priya $10". */
+export function debtTitle(
+  iAm: 'payer' | 'payee' | 'player',
+  payerFirstName: string | null,
+  payeeFirstName: string | null,
+  cents: number,
+  currency: string,
+): string {
+  const amount = moneyText(cents, currency);
+
+  if (iAm === 'payer') return `${owedRowLabel(payeeFirstName)} ${amount}`;
+
+  if (iAm === 'payee') return `${owingRowLabel(payerFirstName)} ${amount}`;
+
+  return `${subjectName(payerFirstName)} owes ${subjectName(payeeFirstName)} ${amount}`;
+}
+
+/** "4 of 5", the players who are in the pot (P-1). */
+export function playedForThePot(playersInPot: number, players: number): string {
+  return `${playersInPot} of ${players}`;
+}
+
+/** "Priya takes". */
+export function takesLabel(payeeFirstName: string | null): string {
+  return `${subjectName(payeeFirstName)} takes`;
+}
+
+/** "Your $10" and, from the payee's side, "Dan's $10". */
+export function stakeLabel(
+  iAm: 'payer' | 'payee' | 'player',
+  payerFirstName: string | null,
+  cents: number,
+  currency: string,
+): string {
+  const amount = moneyText(cents, currency);
+
+  return iAm === 'payer' ? `Your ${amount}` : `${possessiveName(payerFirstName)} ${amount}`;
+}
+
+/** "You marked it paid" / "Dan marked it paid". */
+export function markedLabel(
+  iAm: 'payer' | 'payee' | 'player',
+  payerFirstName: string | null,
+): string {
+  return iAm === 'payer' ? 'You marked it paid' : `${subjectName(payerFirstName)} marked it paid`;
+}
+
+/** "Priya confirmed" / "You confirmed". */
+export function confirmedLabel(
+  iAm: 'payer' | 'payee' | 'player',
+  payeeFirstName: string | null,
+): string {
+  return iAm === 'payee' ? 'You confirmed' : `${subjectName(payeeFirstName)} confirmed`;
+}
+
+/** "Not yet", or when it happened. X-15: never a date that is not there. */
+export function stepWhen(at: string | null, now: Date, timeZone?: string): string {
+  return at === null ? 'Not yet' : capitalised(whenWords(at, now, timeZone));
+}
+
+/** P-4: "The app doesn't hold or send money. Pay Priya the way you usually do." */
+export function debtCaption(
+  iAm: 'payer' | 'payee' | 'player',
+  payerFirstName: string | null,
+  payeeFirstName: string | null,
+): string {
+  const never = "The app doesn't hold or send money.";
+
+  if (iAm === 'payer') {
+    return `${never} Pay ${subjectName(payeeFirstName)} the way you usually do.`;
+  }
+
+  if (iAm === 'payee') {
+    return `${never} ${subjectName(payerFirstName)} pays you the way they usually do.`;
+  }
+
+  return `${never} They settle it between themselves.`;
+}
+
+// --------------------------------------------------------- J4.3 Pot choice
+
+/** "The next game is on", or "The game is on" for a crew's first game. */
+export function nextGameTitle(isFirstGame: boolean): string {
+  return isFirstGame ? 'The game is on' : 'The next game is on';
+}
+
+/** "Northside, 14 to 26 Dec. Same crew, same length." */
+export function nextGameSubtitle(
+  crewName: string,
+  firstDay: string,
+  lastDay: string,
+  isFirstGame: boolean,
+): string {
+  const dates = crewAndDates(crewName, firstDay, lastDay);
+
+  return isFirstGame ? dates : `${dates} Same crew, same length.`;
+}
+
+/** N-2: "The pot, $10 each", with the game's own buy-in. */
+export function potLabel(cents: number, currency: string): string {
+  return `The pot, ${moneyText(cents, currency)} each`;
+}
+
+/** N-2: "I'm in for $10". */
+export function inForLabel(cents: number, currency: string): string {
+  return `I'm in for ${moneyText(cents, currency)}`;
+}
+
+// ---------------------------------------------------------------- J4.4 You
+
+/** "Cutting", "Bulking", "Maintaining". */
+export function goalLabel(goal: 'cut' | 'bulk' | 'maintain' | null): string {
+  switch (goal) {
+    case 'cut':
+      return 'Cutting';
+    case 'bulk':
+      return 'Bulking';
+    case 'maintain':
+      return 'Maintaining';
+    case null:
+      return 'Not set';
+  }
+}
+
+/** "82.4 kg". X-15: a weight that is not there is words, not a 0. */
+export function weightLabel(weightKg: number | null): string {
+  return weightKg === null ? 'Not set' : `${weightKg.toFixed(1)} kg`;
+}
+
+/** "In, $10", "Not in", "Not chosen" (N-1). */
+export function potRowValue(
+  inPot: boolean | null,
+  cents: number,
+  currency: string,
+): string {
+  if (inPot === null) return 'Not chosen';
+
+  return inPot ? `In, ${moneyText(cents, currency)}` : 'Not in';
+}
+
+/** Where an item's numbers come from, as `my_profile_view.sources` names it. */
+export function sourceLabel(source: 'apple_health'): string {
+  return source === 'apple_health' ? 'Apple Health' : source;
+}
+
+/** Y-3: "Winner. 1,048 points." and "3rd of 5. 987 points." */
+export function pastGameLine(
+  place: number | null,
+  outcome: Outcome | null,
+  points: number | null,
+  players: number,
+): string {
+  if (place === null || points === null) return 'No result';
+
+  const where = outcome === 'winner' ? 'Winner' : `${ordinalText(place)} of ${players}`;
+
+  return `${where}. ${countText(points)} ${points === 1 ? 'point' : 'points'}.`;
+}
+
+/** J3.3 from the owner's game: "You can see Jonas's sleep". */
+export function canSeeLine(ownerFirstName: string | null, itemName: string): string {
+  return `You can see ${possessiveName(ownerFirstName)} ${itemWord(itemName)}`;
+}
+
+/** G-6: "Ask to see Jonas's data", the grey button on a member's game. */
+export function askToSeeDataLabel(firstName: string | null): string {
+  return `Ask to see ${possessiveName(firstName)} data`;
 }

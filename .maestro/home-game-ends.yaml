@@ -1,0 +1,21 @@
+appId: ${APP_ID}
+name: The game ends, the pot and You
+tags:
+  - home
+---
+- runFlow: subflows/launch-fresh.yaml
+- assertVisible: "Compete on Anything"
+- takeScreenshot: 01-sign-in
+# Still waiting on a sign-in test hook: on the first open after a game ends,
+# assert the result opens itself once, that the final places match the
+# ledger (E-1), that ties share a place (E-2), and that it does not open
+# again on the next launch. Open the debt from it and assert only the payer
+# sees "Mark as paid" and only the payee sees "I got it", after it is marked
+# (P-3), and that no screen names a payment app or an account (P-4). Assert
+# the pot choice opens for a game with a buy-in while the window is open,
+# that the amount is the game's (N-2), and that it cannot be changed after
+# the window closes (N-1). Last, open You from your own face on Home and
+# assert Change photo replaces the face everywhere (Y-2), that a goal or
+# weight change says it counts from the next game (Y-1), that Food is not
+# tappable, and that Past games lists the ended games newest first and opens
+# each result (Y-3). One takeScreenshot after each screen.
