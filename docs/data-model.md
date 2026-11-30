@@ -125,7 +125,7 @@ Tyler approved Home option C, round 3 ("approve + build"). This answers the cons
 | Entity | Why it exists |
 |---|---|
 | `multiplier_steps` | The streak steps as data: how many days in a row earn which multiplier. One set per scoring version, pinned per game by `games.scoring_version`. The values are samples until Tyler sets them (2 days ×1.25, 4 days ×1.5, 7 days ×2). |
-| `scoring_settings` | One row per scoring version for the rules that are not per item, starting with `data_deadline_hours`: how many hours after a day ends, in the person's local time, its Health data must be in (sample: 12, so noon the next day). Samples until Tyler sets them. |
+| `scoring_settings` | One row per scoring version for the rules that are not per item, starting with `data_deadline_hours`: how many hours after a day ends, in the person's local time, its Health data must be in (sample: 12, so noon the next day). Samples until Tyler sets them. Step 5 adds the length of each challenge stage (sample 24 h each) and the data request answer window (sample 24 h). Step 6 adds the pot choice window (assumption: until the end of the game's first day). |
 
 `scoring_items` gains two settings, all data:
 
@@ -221,16 +221,22 @@ Still the same rule: a sample is a row, never a literal.
 
 | Entity | Why it exists |
 |---|---|
-| `task_proofs` | A photo, screenshot or link attached to a task (scoring.md, honesty layer 2). Private by default. Visible to the crew while the task has a challenge, or to a requester after the owner reveals it. |
-| `challenges` | A friend disputes one `scored_item`: a task or a whole non-negotiable day. `closes_at` = the earlier of `opened_at` + 24 h and the game end. |
-| `challenge_votes` | One vote per eligible member: keep or strike. The challenged person cannot vote (A7). |
+| `task_proofs` | A photo, screenshot or link attached to a task (scoring.md, honesty layer 2). Private by default. Visible to the crew while the task has a challenge in its proof or voting stage, or to a requester after the owner reveals it. |
+| `challenges` | A player challenges one `scored_item` of another player: a task or a whole non-negotiable day. It moves through three stages: `asking` (the crew votes on whether to challenge), `proof` (the challenged person may send proof) and `voting` (the crew votes keep or strike), then `closed` with an outcome: `not_challenged`, `kept` or `struck`. Each stage has its own end time: the earlier of the stage's start plus its length and the game end. One challenge per scored item per game. |
+| `challenge_votes` | One vote per eligible player per stage: yes or no in `asking`, keep or strike in `voting`. The challenged person cannot vote. The player who asked counts as a yes in `asking`. |
+| `challenge_proofs` | What the challenged person sends in the `proof` stage: a photo, a text, or both. It hangs off the challenge, so a Health day (a run) can carry proof, not only a task. Private bucket. |
 | `data_requests` | "Tyler requests John's sleep for the week" (PRD §6.3). It names one owner, one thing (a `scoring_item_id`, or a task's proof) and one period. The owner reveals or declines. Once it is `revealed`, it stays open to the requester for good. |
 
 Tyler's decisions (2026-11-28):
 
 - Friends can challenge tasks **and** non-negotiable days (for example, steps from a shaken phone). A challenge shows the daily total to the crew.
-- A vote closes after 24 hours, or at the game end if that comes first.
-- Majority of votes cast. Everyone except the challenged person can vote. Strike wins only with more strike votes than keep votes. A tie or no votes keeps the points. This confirms A7.
+- **A challenge has three steps** (Tyler, 2026-11-30, Home round 2; this replaces the single keep-or-strike vote of 2026-11-28): the crew votes on whether to challenge, the challenged person gets time to show proof (a photo or a written text; either is enough), then the crew votes keep or strike on the evidence.
+- **The vote to challenge passes when more players say yes than no** among the votes cast. The challenged person does not vote; the player who asked counts as a yes. A tie fails, and the points stay.
+- **No proof:** when the proof stage ends without proof, the crew votes without it. Sending proof ends the proof stage at once.
+- **The vote on the evidence:** strike wins only with more strike votes than keep votes among the votes cast. A tie or no votes keeps the points. A strike removes base, streak and baseline together (step 4).
+- **What the crew sees:** from the proof stage until the challenge closes, every player sees the challenged day's total (or the task's words and its proof) and the challenge proof. Then they are private again. During the vote to challenge, only the points show.
+- A stage closes when every eligible player has voted, or at its end time. At the game end an open challenge closes at once: in the first two stages the points stay; in the voting stage the votes cast decide (step 2).
+- Votes are not shown by name. Players see how many have voted, and the count when the vote closes.
 - **A reveal is a one-way switch.** When the owner approves, the data is open to the requester for good: no token, no expiry, no record of each view. This drops the `access_grants` and `data_access_log` tables, and overrides A8 (the token ends after the period) and job 7.5 (the owner sees who looked and when). A reveal should get its own UI moment; this is for the Design Lead.
 - A declined data request changes no points, but the crew can see that it was declined. They can still challenge. This answers open question 10.
 
@@ -248,6 +254,31 @@ Tyler's decisions (2026-11-28):
 
 - Everyone in the pot pays in, and the winner takes the pot. Joint winners split it. This answers open question 9.
 - The game creator sets the buy-in at setup, and each player opts in or out.
+
+### What the home build added, and where (2026-11-30, slice 2)
+
+Three facts of step 2 and step 6 are built as rows of their own rather than as
+columns of `game_participants`, because they are written at a different moment
+and read by different screens. `game_participants` stays what `start_game`
+writes: who plays, from when, and in which zone.
+
+| Entity | Why it exists |
+|---|---|
+| `game_results` | The frozen result per player: `final_points`, `place`, `outcome` (`winner`, `loser`, `neither`) and `seen_at`. Written once by the server at the first close after the game's end time, from the ledger sums as they stood (E-1). `seen_at` is what makes the result screen open once per player (J4.1). `games.results_frozen_at` says the game has been settled, and is only ever set. |
+| `pot_choices` | Each player's own choice for one game, with the time they chose. No row is "has not chosen", which is out of the pot once the window closes, so there is no default to mistake for a choice (N-1). |
+| `debts` | As step 6 says, with the amount in whole cents and the currency copied from the game, because the pot is split to the cent and a split of a float does not add back up. |
+
+`games` also gains `buy_in_cents`, `currency`, `repeats`, `previous_game_id`
+and `results_frozen_at`. The buy-in is money, so it is cents and not a
+decimal; setup writes it, and no app path may (P-4, B-13). `repeats` and
+`previous_game_id` are step 2's "games run back to back": at the end time the
+next game exists, with the same length and the same buy-in, and its targets are
+frozen from each player's profile as it stands then — which is how a change to
+a goal or a weight counts from the next game (Y-1).
+
+The challenge stage lengths, the data request answer window and the pot choice
+window are columns of `scoring_settings`, pinned per game by
+`games.scoring_version` like every other sample.
 
 ## Step 7: sign-in
 

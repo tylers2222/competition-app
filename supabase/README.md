@@ -8,6 +8,7 @@ there is no API server, and every rule the app relies on lives in here
 supabase/
   migrations/20261129120000_first_run.sql     sign-in and onboarding
   migrations/20261130120000_home_scoring.sql  scoring, multipliers, the ledger
+  migrations/20261130130000_home_slice2.sql   challenges, data requests, the pot
   verify/                                     a local test harness, never applied
 ```
 
@@ -63,8 +64,9 @@ After it runs, the app needs only the project URL and the public anon key.
 - Attach the write log trigger to each table it adds. The first migration does it
   in a loop over the schema, which cannot reach a table that does not exist yet.
   `20261130120000_home_scoring.sql` runs the same loop over the tables that are
-  still missing it, so the next migration can copy that block instead of keeping
-  a list in step with the schema. The harness check `AU-1` and
+  still missing it, and `20261130130000_home_slice2.sql` copies that block, so
+  the next migration can copy it too instead of keeping a list in step with the
+  schema. The harness check `AU-1` and
   `tests/integration/write-log.test.ts` read the triggers out of the catalog and
   fail when one is missing. A logged table needs a uuid column named `id`,
   because the log records which row changed.
@@ -72,8 +74,12 @@ After it runs, the app needs only the project URL and the public anon key.
   authenticated, service_role;` and then grant back only what the app calls.
   PostgreSQL gives EXECUTE on every new function to PUBLIC, and default
   privileges cannot take that back, so there is no way to make this automatic.
-  The harness check `DEF-2` fails when a function in the schema is callable by
-  the app and is not one of the nineteen it needs, and so does
+  The revoke also takes the earlier migrations' grants with it, so the grant
+  list at the end of a migration is the whole app-callable surface and not only
+  its own additions: `20261130130000_home_slice2.sql` re-grants all forty-three
+  functions and both service-role lists. The harness check `DEF-2` fails when a
+  function in the schema is callable by the app and is not one of the
+  forty-three it needs, and so does
   `tests/integration/scoring-access.test.ts`.
 - Never `revoke all on all tables in schema public`. Revoking a privilege on a
   table also revokes the column privileges on it, so that form would take away
@@ -96,7 +102,10 @@ run with raised rights: `open_invite`, `decline_invitation`, `join_crew`,
 membership, read an invite code or see another person's row.
 
 Scoring adds two more writes and no table access at all: `submit_daily_totals`
-and `log_task`. See "Scoring" below.
+and `log_task`. See "Scoring" below. Slice 2 adds eleven more, in the same
+shape — a vote, a proof, a request, an answer, a pot choice, a paid and a
+confirmed time, and the goal and weight behind your targets — and no table
+access either. See "Challenges, requests and the pot" below.
 
 `photo_path` is the object's name inside the `selfies` bucket, which starts with
 the account's own id, as in `<account uuid>/selfie.jpg`. A check constraint
@@ -278,6 +287,101 @@ The `verify/` harness applies the first migration only, so its `AU-1` and
 and `tests/integration/scoring-access.test.ts` run the same two catalog
 queries against a stack with every migration applied, which is where a new
 table with no write log trigger or a function left callable by the app fails.
+
+## Challenges, requests and the pot (`20261130130000_home_slice2.sql`)
+
+The second half of Home: a score can be challenged in three steps, a player
+can ask to see one of another player's numbers, and a game ends with places,
+a pot and debts. Same rules as slice 1 — the phone writes only its own row,
+through a function, and everything that decides points is the server's.
+
+### The tables
+
+| Table | What it holds |
+|---|---|
+| `challenges` | One per challenged `scored_item`, through the stages `asking`, `proof`, `voting` and `closed`, with an outcome of `not_challenged`, `kept` or `struck`. `stage_ends_at` is the earlier of the stage's start plus its length and the game end, so no stage outlives the game. |
+| `challenge_votes` | One vote per eligible player per stage: yes or no in `asking`, keep or strike in `voting`. A trigger refuses an update, so a cast vote cannot be changed, by the service key either. |
+| `challenge_proofs` | A photo, a text, or both, from the challenged person, in the private `challenge-proofs` bucket. One per challenge, and immutable in the same way. |
+| `challenge_views` | Who has opened a challenge's result, which is what takes its row off Home. |
+| `data_requests` | One requester, one owner, one item, one period as two fixed dates, with the answer (`shown`, `declined`, `not_answered`), when it was answered, and when the requester read it. |
+| `game_results` | Each player's frozen `final_points`, `place` and `outcome`, written once by the server at the first close after the game ended. |
+| `pot_choices` | Each player's own in-or-out for one game. No row means they never chose, which is out. |
+| `debts` | Who owes whom, in cents, with the payer's marked time and the payee's confirmed time. No payment detail, ever. |
+
+`scoring_settings` gains the three challenge stage lengths, the data request
+answer window and the `pot_window` rule. `games` gains `buy_in_cents`,
+`currency`, `repeats`, `previous_game_id` and `results_frozen_at`.
+
+### One close, four jobs
+
+`close_due_days(game_id)` is still the one timed job and still answers how
+many days it closed, and the pg_cron job of the scoring migration still calls
+it every 15 minutes. It now does four things in this order, each idempotent:
+
+1. closes the days whose deadline has passed, as before;
+2. `close_due_challenges()`: moves every challenge stage that is due, as far as
+   it can go — a challenge nobody looked at for three days takes its three
+   steps in one run, each stage's clock starting where the one before it
+   ended, not when the job happened to run;
+3. `close_due_requests()`: a request nobody answered becomes `not_answered` at
+   its own deadline;
+4. `finish_due_games()`: freezes each player's final points, place and outcome,
+   writes the debts, and starts the next game when this one repeats.
+
+The order is the one the rules need: a penalty and a strike belong to the board
+before anything is frozen. Every read function calls the same function first,
+so a project without pg_cron still settles for anyone who opens the app.
+
+### What the crew may read, and when
+
+A challenged number is the one thing in this schema whose visibility changes
+with time. From the proof stage until the challenge closes, every player in
+the game may read the challenged day's total (or the task's words and the
+proof it was logged with) and the challenge proof; before and after, nobody
+but the owner can (SPEC C-13, C-18, B-11).
+
+That window is one function, `challenge_shows_evidence()`, and three readers
+use it: `challenge_view()`, which leaves `evidence` null outside it, and the
+two storage rules, over `challenge-proofs` and `task-proofs`. It does not
+simply read the stored stage, because a stage's end is a fact and the close
+that acts on it is a job: between a proof stage's end and the close that opens
+the vote, the stored stage is still `proof` with an end time in the past. So
+the window is bounded by the latest instant the challenge could still be open,
+and a project where nothing ever ran the close does not leave a number
+readable for ever.
+
+### What the app may call
+
+Eleven writes, each the caller's own row: `ask_challenge`,
+`cast_challenge_vote`, `send_challenge_proof`, `mark_challenge_result_seen`,
+`ask_data_request`, `answer_data_request`, `mark_game_result_seen`,
+`set_pot_choice`, `mark_debt_paid`, `confirm_debt`, `set_my_profile`.
+
+Eleven reads, each the whole read path for one screen: `what_waits`,
+`challenge_preview`, `challenge_view`, `request_options`, `request_preview`,
+`shown_data`, `game_result`, `debt_view`, `pot_choice_view`,
+`my_profile_view`, `past_games`. `member_game` is replaced with the same
+signature and gains the challenge tap, the decline cards and the request
+button's state.
+
+Two more are granted because a storage rule is evaluated with the caller's own
+rights: `challenge_proof_readable` and `task_proof_readable`.
+
+None of the eight new tables is readable or writable from the app. Row rules
+are on with no policy and no privilege is granted, so there is no table path to
+a result, a debt, an outcome or another player's vote (B-11, B-12, B-13).
+
+### What the setup script does, with the service key
+
+- The buy-in: `games.buy_in_cents` and `games.currency` are set at setup, in
+  cents. Nothing in the app may write them (P-4), and a game with a buy-in of
+  zero has no pot, no pot choice screen and no debts.
+- `repeats`: setup sets it, and `finish_due_games()` then makes the next game
+  at the end time with the same length and buy-in and runs `start_game()` on
+  it.
+- `close_due_challenges()`, `close_due_requests()` and `finish_due_games()`
+  are granted to `service_role` as well, so a job or a test can run one on its
+  own.
 
 ## verify/ is a local harness
 

@@ -593,3 +593,193 @@ export async function boardTotal(gameId: string, userId: string): Promise<number
 
   return row!.total;
 }
+
+// ---------------------------------------------------------------------------
+// Challenges, data requests, the pot (home slice 2)
+// ---------------------------------------------------------------------------
+
+/**
+ * The buy-in, as the setup script sets it. No app path may write it (P-4), and
+ * a game with a buy-in of zero has no pot at all, so a test that wants one
+ * says so here.
+ */
+export async function setBuyIn(gameId: string, cents: number, currency = 'USD'): Promise<void> {
+  await sql('update public.games set buy_in_cents = $2, currency = $3 where id = $1::uuid', [
+    gameId,
+    cents,
+    currency,
+  ]);
+}
+
+/** "Games run back to back" (DM step 2), as setup sets it. */
+export async function setRepeats(gameId: string, repeats = true): Promise<void> {
+  await sql('update public.games set repeats = $2 where id = $1::uuid', [gameId, repeats]);
+}
+
+/**
+ * The game ends now. The database clock cannot be moved, so the game moves:
+ * this is how a test reaches "the game ended while a challenge was open"
+ * (C-16) without waiting for one.
+ */
+export async function endGameNow(gameId: string): Promise<void> {
+  await sql('update public.games set ends_at = now() where id = $1::uuid', [gameId]);
+}
+
+/**
+ * This challenge's open stage ran out of time. The same trick: the deadline
+ * moves into the past instead of the clock moving forward, which is what
+ * `game-end.test.ts` does with the data deadline.
+ */
+export async function expireChallengeStage(challengeId: string): Promise<void> {
+  await sql(
+    "update public.challenges set stage_ends_at = now() - interval '1 minute' where id = $1::uuid",
+    [challengeId],
+  );
+}
+
+/** The same, for a data request's answer window (R-4). */
+export async function expireDataRequest(requestId: string): Promise<void> {
+  await sql(
+    "update public.data_requests set answer_deadline = now() - interval '1 minute' where id = $1::uuid",
+    [requestId],
+  );
+}
+
+/** The stage lengths and the answer window, as a test project would set them (SC-11). */
+export async function setSlice2Settings(values: {
+  askingHours?: number;
+  proofHours?: number;
+  votingHours?: number;
+  requestHours?: number;
+  potWindow?: 'first_day_end' | 'game_start' | 'game_end';
+}): Promise<void> {
+  await sql(
+    `update public.scoring_settings
+        set challenge_asking_hours = coalesce($1::int, challenge_asking_hours),
+            challenge_proof_hours  = coalesce($2::int, challenge_proof_hours),
+            challenge_voting_hours = coalesce($3::int, challenge_voting_hours),
+            data_request_hours     = coalesce($4::int, data_request_hours),
+            pot_window             = coalesce($5::text, pot_window)
+      where scoring_version = 1`,
+    [
+      values.askingHours ?? null,
+      values.proofHours ?? null,
+      values.votingHours ?? null,
+      values.requestHours ?? null,
+      values.potWindow ?? null,
+    ],
+  );
+}
+
+/** Back to the samples the migration seeded (SPEC 5.1). */
+export async function resetSlice2Settings(): Promise<void> {
+  await setSlice2Settings({
+    askingHours: 24,
+    proofHours: 24,
+    votingHours: 24,
+    requestHours: 24,
+    potWindow: 'first_day_end',
+  });
+}
+
+export type ChallengeRow = {
+  id: string;
+  stage: string;
+  outcome: string | null;
+  stage_ends_at: string;
+  closed_at: string | null;
+  scored_item_id: string;
+  challenged_user_id: string;
+  asked_by_user_id: string;
+};
+
+/** One challenge as the table holds it. Read as the owner: no key may read it. */
+export async function challengeRow(challengeId: string): Promise<ChallengeRow | null> {
+  const rows = await sql<ChallengeRow>(
+    `select id::text as id, stage, outcome, stage_ends_at::text as stage_ends_at,
+            closed_at::text as closed_at, scored_item_id::text as scored_item_id,
+            challenged_user_id::text as challenged_user_id,
+            asked_by_user_id::text as asked_by_user_id
+     from public.challenges where id = $1::uuid`,
+    [challengeId],
+  );
+
+  return rows[0] ?? null;
+}
+
+export type ResultRow = {
+  user_id: string;
+  final_points: number;
+  place: number;
+  outcome: string;
+  seen_at: string | null;
+};
+
+/** The frozen results of a game, best place first (E-1, E-2). */
+export async function gameResults(gameId: string): Promise<ResultRow[]> {
+  return sql<ResultRow>(
+    `select user_id::text as user_id, final_points, place, outcome, seen_at::text as seen_at
+     from public.game_results where game_id = $1::uuid order by place, user_id`,
+    [gameId],
+  );
+}
+
+export type DebtRow = {
+  id: string;
+  payer_user_id: string;
+  payee_user_id: string;
+  amount_cents: number;
+  currency: string;
+  marked_paid_at: string | null;
+  confirmed_at: string | null;
+};
+
+/** The debts of a game (P-1, P-2). */
+export async function debtsOf(gameId: string): Promise<DebtRow[]> {
+  return sql<DebtRow>(
+    `select id::text as id, payer_user_id::text as payer_user_id,
+            payee_user_id::text as payee_user_id, amount_cents, currency,
+            marked_paid_at::text as marked_paid_at, confirmed_at::text as confirmed_at
+     from public.debts where game_id = $1::uuid
+     order by payer_user_id, payee_user_id`,
+    [gameId],
+  );
+}
+
+/** The game the close started when this one ended and repeated (E-3). */
+export async function nextGameOf(gameId: string): Promise<
+  { id: string; starts_at: string; ends_at: string; buy_in_cents: number; first_day: string;
+    last_day: string } | null
+> {
+  const rows = await sql<{
+    id: string;
+    starts_at: string;
+    ends_at: string;
+    buy_in_cents: number;
+    first_day: string;
+    last_day: string;
+  }>(
+    `select id::text as id, starts_at::text as starts_at, ends_at::text as ends_at,
+            buy_in_cents, to_char(first_day, 'YYYY-MM-DD') as first_day,
+            to_char(last_day, 'YYYY-MM-DD') as last_day
+     from public.games where previous_game_id = $1::uuid`,
+    [gameId],
+  );
+
+  return rows[0] ?? null;
+}
+
+/** A player's own pot choice, or null when they never made one (N-1). */
+export async function potChoiceOf(gameId: string, userId: string): Promise<boolean | null> {
+  const rows = await sql<{ in_pot: boolean }>(
+    'select in_pot from public.pot_choices where game_id = $1::uuid and user_id = $2::uuid',
+    [gameId, userId],
+  );
+
+  return rows[0]?.in_pot ?? null;
+}
+
+/** A tiny real JPEG, for the proof buckets. */
+export const JPEG_BYTES = Uint8Array.from([
+  0xff, 0xd8, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x03, 0xff, 0xd9,
+]);
