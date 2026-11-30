@@ -20,7 +20,8 @@ export type Boost = {
 };
 
 export type Trailing =
-  | { kind: 'points'; text: string; soFar?: boolean }
+  /** C-17 and X-16: a struck score is drawn crossed out and read as struck. */
+  | { kind: 'points'; text: string; soFar?: boolean; struck?: boolean }
   /** The yellow "Log". */
   | { kind: 'action'; label: string; onPress: () => void }
   /** The red "Fix" on a day with no data. */
@@ -50,7 +51,14 @@ export function ItemRow({ item, title, subtitle, alert, boost, trailing, onPress
       {boost ? <BoostChip {...boost} /> : null}
 
       {trailing && trailing.kind === 'points' ? (
-        <Text style={[styles.points, trailing.soFar && styles.pointsSoFar]}>{trailing.text}</Text>
+        <Text
+          style={[
+            styles.points,
+            trailing.soFar && styles.pointsSoFar,
+            trailing.struck && styles.pointsStruck,
+          ]}>
+          {trailing.text}
+        </Text>
       ) : null}
     </>
   );
@@ -111,7 +119,10 @@ function rowLabel(
 
   if (boost) parts.push(`multiplier ${boost.multiplier}`);
 
-  if (trailing?.kind === 'points') parts.push(trailing.text);
+  if (trailing?.kind === 'points') {
+    // X-16: the crossing-out is a picture, so the word goes in the label.
+    parts.push(trailing.struck ? `${trailing.text}, struck` : trailing.text);
+  }
 
   return parts.join('. ');
 }
@@ -159,6 +170,10 @@ const styles = StyleSheet.create({
   pointsSoFar: {
     color: color.label2,
     fontWeight: '400',
+  },
+  pointsStruck: {
+    color: color.label2,
+    textDecorationLine: 'line-through',
   },
   actionTap: {
     minHeight: MIN_TAP,

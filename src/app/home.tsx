@@ -1,5 +1,14 @@
-import { useCallback } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SymbolView } from 'expo-symbols';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { Avatar } from '@/components/Avatar';
@@ -9,20 +18,29 @@ import { PersonRow } from '@/components/PersonRow';
 import { RaceChart } from '@/components/RaceChart';
 import { Screen } from '@/components/Screen';
 import * as backend from '@/lib/backend';
-import { latestLine, localDateOf, pointsText, standingLine } from '@/lib/copy';
+import {
+  latestLine,
+  localDateOf,
+  pointsText,
+  standingLine,
+  waitingSubtitle,
+  waitingTitle,
+} from '@/lib/copy';
 import { saveFailureMessage } from '@/lib/errors';
 import { useFirstRun } from '@/lib/first-run-state';
 import { pushHealth } from '@/lib/health-sync';
 import { useLoad } from '@/lib/load';
-import type { BoardPlayer, GameBoard } from '@/lib/scoring';
+import { useNow } from '@/lib/now';
+import type { BoardPlayer, GameBoard, WaitingRow, WhatWaits } from '@/lib/scoring';
 import { MIN_TAP, color, space, text } from '@/theme/tokens';
 
 /**
  * J1.1, Home: the crew's race on one screen. No tabs; everything else opens
  * from here.
  *
- * Slice 1 draws no "what waits" rows (6.6 is slice 2) and the face top right
- * is not tappable, because You is slice 2 as well.
+ * Slice 2 adds the three things 6.6 asks of this screen: the rows of what
+ * waits, each opening its own screen; your face opening You; and the two
+ * screens that open themselves, the game's result and the pot choice.
  */
 export default function Home() {
   const { crewId } = useLocalSearchParams<{ crewId?: string }>();
@@ -42,11 +60,14 @@ export default function Home() {
     // Health days first, so the board below is read after they are scored.
     if ((await pushHealth(board.game)) === 'scored') board = await backend.gameBoard(key);
 
-    const urls = await backend.signedPhotoUrls(
-      board.players.map(player => player.photo_path).filter((path): path is string => Boolean(path)),
-    );
+    const [waits, urls] = await Promise.all([
+      board.game ? backend.whatWaits(board.game.id) : null,
+      backend.signedPhotoUrls(
+        board.players.flatMap(player => (player.photo_path ? [player.photo_path] : [])),
+      ),
+    ]);
 
-    return { board, urls };
+    return { board, waits, urls };
   }, [key]);
 
   const { data, failure, loading, refreshing, refresh } = useLoad(key ? load : null, true);
@@ -57,6 +78,9 @@ export default function Home() {
   // scores days in it, so "today" has to be read in it too (SC-16).
   const zone = game?.time_zone;
   const today = localDateOf(new Date(), zone);
+  const now = useNow();
+
+  useOpensItself(data?.waits ?? null, game?.id ?? null);
 
   const openDay = useCallback(() => {
     if (key) router.push(`/your-day?crewId=${encodeURIComponent(key)}`);
@@ -98,17 +122,33 @@ export default function Home() {
                 <Standing board={board} onPress={openDay} />
               </View>
 
-              {/* Slice 2 opens You from here; in slice 1 it is a picture. */}
-              <Avatar
-                firstName={account?.firstName ?? null}
-                lastInitial={account?.lastName ?? null}
-                photoUrl={account?.photoPath ? data?.urls[account.photoPath] : null}
-                size={40}
-              />
+              {/* J4.4 opens from your own face. */}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="You"
+                hitSlop={8}
+                onPress={() => key && router.push(`/you?crewId=${encodeURIComponent(key)}`)}>
+                <Avatar
+                  firstName={account?.firstName ?? null}
+                  lastInitial={account?.lastName ?? null}
+                  photoUrl={account?.photoPath ? data?.urls[account.photoPath] : null}
+                  size={40}
+                />
+              </Pressable>
             </View>
 
             {game ? (
               <RaceChart game={game} players={board.players} me={board.me} today={today} />
+            ) : null}
+
+            {/* 6.6: soonest deadline first, as the server sorts them. W-1:
+                a row is here exactly while its condition holds. */}
+            {data?.waits && data.waits.rows.length > 0 ? (
+              <Card>
+                {data.waits.rows.map(row => (
+                  <WaitingRowView key={rowKey(row)} row={row} now={now} gameId={game?.id ?? null} />
+                ))}
+              </Card>
             ) : null}
 
             <SectionLabel>Latest</SectionLabel>
@@ -152,6 +192,115 @@ function Standing({ board, onPress }: { board: GameBoard; onPress: () => void })
       <Text style={styles.standing}>{line}</Text>
     </Pressable>
   );
+}
+
+/** One row of what waits: what it is, when it closes, and a chevron. */
+function WaitingRowView({
+  row,
+  now,
+  gameId,
+}: {
+  row: WaitingRow;
+  now: Date;
+  gameId: string | null;
+}) {
+  const title = waitingTitle(row);
+  const subtitle = waitingSubtitle(row, now);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[title, subtitle].filter(Boolean).join('. ')}
+      onPress={() => router.push(waitingHref(row, gameId))}
+      style={({ pressed }) => [styles.waitRow, pressed && styles.pressed]}>
+      <View style={styles.waitText}>
+        <Text style={styles.waitTitle}>{title}</Text>
+        {subtitle ? <Text style={styles.waitSubtitle}>{subtitle}</Text> : null}
+      </View>
+      <SymbolView
+        name="chevron.right"
+        size={14}
+        weight="semibold"
+        tintColor={color.label2}
+        fallback={<Text style={styles.waitSubtitle}>›</Text>}
+      />
+    </Pressable>
+  );
+}
+
+/** 6.6's "Opens" column. */
+function waitingHref(row: WaitingRow, gameId: string | null): string {
+  switch (row.kind) {
+    case 'challenge_vote':
+    case 'challenge_proof':
+    case 'challenge_proof_vote':
+    case 'challenge_result':
+      return `/challenge?challengeId=${encodeURIComponent(row.challenge_id)}`;
+    case 'data_request':
+      return `/show-data?requestId=${encodeURIComponent(row.request_id)}`;
+    case 'data_request_answered':
+      // A decline is read on the owner's own game, where the card is (J3.4).
+      return row.answer === 'shown'
+        ? `/shown?requestId=${encodeURIComponent(row.request_id)}`
+        : `/member?gameId=${encodeURIComponent(gameId ?? '')}&userId=${encodeURIComponent(row.owner_user_id)}`;
+    case 'debt_owed':
+    case 'debt_confirm':
+      return `/debt?debtId=${encodeURIComponent(row.debt_id)}`;
+    case 'pot_choice':
+      return `/pot?gameId=${encodeURIComponent(row.game_id)}`;
+  }
+}
+
+function rowKey(row: WaitingRow): string {
+  switch (row.kind) {
+    case 'challenge_vote':
+    case 'challenge_proof':
+    case 'challenge_proof_vote':
+    case 'challenge_result':
+      return `${row.kind}-${row.challenge_id}`;
+    case 'data_request':
+    case 'data_request_answered':
+      return `${row.kind}-${row.request_id}`;
+    case 'debt_owed':
+    case 'debt_confirm':
+      return `${row.kind}-${row.debt_id}`;
+    case 'pot_choice':
+      return `${row.kind}-${row.game_id}`;
+  }
+}
+
+/**
+ * The two screens that open themselves: J4.1 on the first open after a game
+ * ends (`result_unseen`, which reading the result clears), and J4.3 on the
+ * first open of a game whose pot is still open.
+ *
+ * "First open" for the pot is a run of the app: nothing on the server says
+ * it was seen, and the row stays on Home for the rest of the window, so
+ * opening it again at every refresh would be a screen the person cannot get
+ * away from.
+ */
+const potShown = new Set<string>();
+
+function useOpensItself(waits: WhatWaits | null, gameId: string | null) {
+  const openedResult = useRef(false);
+
+  useEffect(() => {
+    if (!gameId || !waits) return;
+
+    if (waits.result_unseen && !openedResult.current) {
+      openedResult.current = true;
+      router.push(`/result?gameId=${encodeURIComponent(gameId)}`);
+
+      return;
+    }
+
+    const pot = waits.rows.find(row => row.kind === 'pot_choice');
+
+    if (pot && !potShown.has(pot.game_id)) {
+      potShown.add(pot.game_id);
+      router.push(`/pot?gameId=${encodeURIComponent(pot.game_id)}`);
+    }
+  }, [gameId, waits]);
 }
 
 /**
@@ -208,5 +357,29 @@ const styles = StyleSheet.create({
     // 44 pt, which the padding reaches without a box round it.
     paddingVertical: space.x3,
     minHeight: MIN_TAP,
+  },
+  waitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.x3,
+    minHeight: 60,
+    paddingHorizontal: space.x4,
+    paddingVertical: space.x2,
+  },
+  waitText: {
+    flex: 1,
+    gap: 2,
+  },
+  waitTitle: {
+    color: color.label,
+    fontSize: text.body,
+    fontWeight: '600',
+  },
+  waitSubtitle: {
+    color: color.label2,
+    fontSize: text.subhead,
+  },
+  pressed: {
+    opacity: 0.6,
   },
 });

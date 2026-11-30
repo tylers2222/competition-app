@@ -94,3 +94,116 @@ export function codeStatusMessage(
       return crewFullMessage(crewName);
   }
 }
+
+// ---------------------------------------------------------------- slice 2
+
+/**
+ * Every refusal the challenge, the data request, the pot and the debts can
+ * answer with, in the spec's own words (C-2, C-3, C-7, R-1, N-1, P-3).
+ *
+ * The database decides; these only say what it decided. An unknown name
+ * falls through to the generic message rather than claiming the write
+ * worked, as slice 1 does with `parseCallStatus`.
+ */
+export function challengeRefusalMessage(status: string): string {
+  switch (status) {
+    case 'already_challenged':
+      return 'This score was already challenged.';
+    case 'own_score':
+      return "You can't challenge your own score.";
+    case 'game_not_running':
+      return 'This game is not running, so nothing can be challenged.';
+    case 'struck':
+      return 'This score is already struck.';
+    case 'no_points':
+      return 'There are no points to challenge yet.';
+    case 'not_allowed':
+    case 'not_found':
+      return "This score can't be challenged.";
+    default:
+      return MESSAGES.somethingWentWrong;
+  }
+}
+
+export function voteRefusalMessage(status: string): string {
+  switch (status) {
+    case 'already_voted':
+      return 'Your vote is already in. It cannot be changed.';
+    case 'stage_closed':
+      return 'This vote has closed.';
+    case 'not_allowed':
+      return "You can't vote on this one.";
+    case 'not_found':
+      return 'This challenge is gone.';
+    default:
+      return MESSAGES.somethingWentWrong;
+  }
+}
+
+export function proofRefusalMessage(status: string): string {
+  switch (status) {
+    case 'already_sent':
+      return 'Your proof is already sent. It cannot be changed.';
+    case 'stage_closed':
+      return 'The time to send proof has passed.';
+    case 'invalid_input':
+      return 'Add a photo or write what happened, up to 500 characters.';
+    default:
+      return MESSAGES.somethingWentWrong;
+  }
+}
+
+/** R-1: the two ways the same ask is refused name the person it was for. */
+export function askRequestMessage(status: string, ownerFirstName: string | null): string {
+  const who = ownerFirstName?.trim() || 'They';
+
+  switch (status) {
+    case 'already_answered':
+      return `${who} already answered this.`;
+    case 'already_open':
+      return `You already asked ${ownerFirstName?.trim() || 'them'} for this.`;
+    case 'game_not_running':
+      return 'This game is not running.';
+    case 'not_allowed':
+      return "You can't ask for this.";
+    default:
+      return MESSAGES.somethingWentWrong;
+  }
+}
+
+export function answerRequestMessage(status: string): string {
+  switch (status) {
+    case 'already_answered':
+      return 'This was already answered.';
+    case 'not_found':
+      return 'This request is gone.';
+    default:
+      return MESSAGES.somethingWentWrong;
+  }
+}
+
+/** N-1: the pot closes, and a player who did not choose is out of it. */
+export function potChoiceMessage(status: string): string {
+  switch (status) {
+    case 'window_closed':
+      return 'The pot is closed for this game.';
+    case 'no_pot':
+      return 'This game has no pot.';
+    default:
+      return MESSAGES.somethingWentWrong;
+  }
+}
+
+/** P-3: only the payer marks, and only the payee confirms, after marking. */
+export function debtMessage(status: string, payerFirstName: string | null): string {
+  switch (status) {
+    case 'not_marked':
+      return `Wait for ${payerFirstName?.trim() || 'them'} to mark it paid.`;
+    case 'not_allowed':
+      return 'Only the two of you can settle this.';
+    case 'not_found':
+      return 'This debt is gone.';
+    default:
+      return MESSAGES.somethingWentWrong;
+  }
+}

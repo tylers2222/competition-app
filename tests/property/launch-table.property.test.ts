@@ -191,6 +191,18 @@ describe('the route guard reads the same table', () => {
       'log',
       'task',
       'member',
+      'challenge-ask',
+      'challenge',
+      'ask-data',
+      'show-data',
+      'shown',
+      'result',
+      'debt',
+      'pot',
+      'you',
+      'you-goal',
+      'you-weight',
+      'past-games',
       // A path this app does not know is gated too, so a screen added later
       // is closed until it is named in the table.
       'unknown',
@@ -262,6 +274,18 @@ describe('the route guard reads the same table', () => {
     expect(routeFromPath('/log?gameId=g')).toBe('log');
     expect(routeFromPath('/task?taskId=t')).toBe('task');
     expect(routeFromPath('/member?userId=u')).toBe('member');
+    expect(routeFromPath('/challenge-ask?scoredItemId=s')).toBe('challenge-ask');
+    expect(routeFromPath('/challenge?challengeId=c')).toBe('challenge');
+    expect(routeFromPath('/ask-data?gameId=g&userId=u')).toBe('ask-data');
+    expect(routeFromPath('/show-data?requestId=r')).toBe('show-data');
+    expect(routeFromPath('/shown?requestId=r')).toBe('shown');
+    expect(routeFromPath('/result?gameId=g&past=1')).toBe('result');
+    expect(routeFromPath('/debt?debtId=d')).toBe('debt');
+    expect(routeFromPath('/pot?gameId=g')).toBe('pot');
+    expect(routeFromPath('/you?crewId=c')).toBe('you');
+    expect(routeFromPath('/you-goal?goal=cut')).toBe('you-goal');
+    expect(routeFromPath('/you-weight?kg=82.4')).toBe('you-weight');
+    expect(routeFromPath('/past-games?crewId=c')).toBe('past-games');
     expect(routeFromPath('/join/K7QM4WTR')).toBe('join');
     expect(routeFromPath('/enter-code')).toBe('enter-code');
     expect(routeFromPath('/whatever-this-is')).toBe('unknown');
@@ -334,7 +358,29 @@ describe('Home replaces screen 8 as where a launch lands', () => {
   });
 
   it('keeps every home screen behind a crew', () => {
-    const home: readonly Route[] = ['home', 'your-day', 'item', 'multipliers', 'log', 'task', 'member'];
+    const home: readonly Route[] = [
+      'home',
+      'your-day',
+      'item',
+      'multipliers',
+      'log',
+      'task',
+      'member',
+      // Slice 2's screens join the same group: they all need a crew and
+      // nothing else, and they open from each other.
+      'challenge-ask',
+      'challenge',
+      'ask-data',
+      'show-data',
+      'shown',
+      'result',
+      'debt',
+      'pot',
+      'you',
+      'you-goal',
+      'you-weight',
+      'past-games',
+    ];
 
     for (const route of home) {
       expect(allowsRoute({ screen: 'home', crewId: 'crew-1' }, route)).toBe(true);
@@ -387,6 +433,18 @@ describe('nothing routes until a load succeeds', () => {
     'log',
     'task',
     'member',
+    'challenge-ask',
+    'challenge',
+    'ask-data',
+    'show-data',
+    'shown',
+    'result',
+    'debt',
+    'pot',
+    'you',
+    'you-goal',
+    'you-weight',
+    'past-games',
     'join',
     'unknown',
   ];

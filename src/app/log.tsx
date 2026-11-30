@@ -15,6 +15,7 @@ import { PrimaryButton, TextButton } from '@/components/Buttons';
 import { Card, Footnote, SectionLabel } from '@/components/Card';
 import { Field } from '@/components/Field';
 import { ErrorText } from '@/components/Header';
+import { Chip, ChipRow, Segment, SegmentedRow } from '@/components/Picks';
 import { Screen } from '@/components/Screen';
 import * as backend from '@/lib/backend';
 import { MESSAGES, failureKind, saveFailureMessage } from '@/lib/errors';
@@ -31,7 +32,7 @@ import {
   itemsInBucket,
   proofLinkFrom,
 } from '@/lib/scoring';
-import { MIN_TAP, color, radius, space, text } from '@/theme/tokens';
+import { MIN_TAP, color, space, text } from '@/theme/tokens';
 
 /** What a refusal from `log_task` says on the screen (L-5). */
 function refusalMessage(status: string): string {
@@ -270,7 +271,7 @@ export default function Log() {
         {config ? (
           <>
             <SectionLabel>What was it?</SectionLabel>
-            <View style={styles.chips}>
+            <ChipRow>
               {loggable.map(entry => (
                 <Chip
                   key={entry.key}
@@ -279,7 +280,7 @@ export default function Log() {
                   onPress={() => setChosen(entry.key)}
                 />
               ))}
-            </View>
+            </ChipRow>
 
             {pickedItem ? (
               <Fields
@@ -387,7 +388,7 @@ function Fields(props: FieldProps) {
   return (
     <>
       <SectionLabel>How should it score?</SectionLabel>
-      <View style={styles.segmented}>
+      <SegmentedRow>
         <Segment
           label="Describe it"
           selected={props.kind === 'described'}
@@ -398,7 +399,7 @@ function Fields(props: FieldProps) {
           selected={props.kind === 'number'}
           onPress={() => props.setKind('number')}
         />
-      </View>
+      </SegmentedRow>
 
       {props.kind === 'described' ? (
         <>
@@ -475,56 +476,6 @@ function isValid(
   );
 }
 
-function Chip({
-  label,
-  selected,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityLabel={label}
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.chip,
-        selected ? styles.chipOn : styles.chipOff,
-        pressed && styles.pressed,
-      ]}>
-      <Text style={[styles.chipText, selected && styles.chipTextOn]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function Segment({
-  label,
-  selected,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityLabel={label}
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.segment,
-        selected && styles.segmentOn,
-        pressed && styles.pressed,
-      ]}>
-      <Text style={[styles.segmentText, selected && styles.segmentTextOn]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   nav: {
     flexDirection: 'row',
@@ -547,56 +498,6 @@ const styles = StyleSheet.create({
   },
   waiting: {
     marginTop: space.x8,
-  },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.x2,
-  },
-  chip: {
-    minHeight: MIN_TAP,
-    justifyContent: 'center',
-    paddingHorizontal: space.x4,
-    borderRadius: radius.capsule,
-  },
-  chipOn: {
-    backgroundColor: color.tint,
-  },
-  chipOff: {
-    backgroundColor: color.cell,
-  },
-  chipText: {
-    color: color.label,
-    fontSize: text.subhead,
-    fontWeight: '600',
-  },
-  chipTextOn: {
-    color: color.onTint,
-  },
-  segmented: {
-    flexDirection: 'row',
-    gap: space.x1,
-    backgroundColor: color.cell,
-    borderRadius: radius.md,
-    padding: 3,
-  },
-  segment: {
-    flex: 1,
-    minHeight: MIN_TAP,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.sm,
-  },
-  segmentOn: {
-    backgroundColor: color.raised,
-  },
-  segmentText: {
-    color: color.label2,
-    fontSize: text.subhead,
-    fontWeight: '600',
-  },
-  segmentTextOn: {
-    color: color.label,
   },
   multiline: {
     minHeight: 112,
