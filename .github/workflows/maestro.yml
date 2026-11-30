@@ -1,15 +1,24 @@
 name: Maestro
 
-# macOS minutes cost about 10x Linux, so this job runs only when a change
-# touches app code, native config, dependencies, the Maestro flows or this
-# file. package.json and package-lock.json are in the list because a
+# A pull request runs only the flows its changes reach: the flow map in
+# tools/test-impact/flow-map.json plus the imports of each screen there
+# (tools/test-impact/impact.mjs, which says why in the job summary). It has
+# no paths filter, so maestro-ios reports on every pull request; one that
+# reaches no flow stops after the impact step, before any macOS work.
+# A shared input, a push to master, the nightly run and a manual run test
+# every flow. If the list cannot be computed, every flow runs.
+# macOS minutes cost about 10x Linux, so a push to master runs only when a
+# change touches app code, native config, dependencies, the Maestro flows or
+# this file. package.json and package-lock.json are in the list because a
 # dependency change can change the native build (see the cache below).
 # The push to master runs seed the native build cache and the compilation
 # cache: a PR can restore a cache saved on master, but not one saved on
 # another PR.
 on:
   pull_request:
-    paths: &paths
+  push:
+    branches: [master]
+    paths:
       - "src/**"
       - "assets/**"
       - "app.json"
@@ -17,9 +26,10 @@ on:
       - "package-lock.json"
       - ".maestro/**"
       - ".github/workflows/maestro.yml"
-  push:
-    branches: [master]
-    paths: *paths
+      - "tools/test-impact/**"
+  schedule:
+    - cron: "37 3 * * *"
+  workflow_dispatch:
 
 concurrency:
   group: maestro-${{ github.ref }}
@@ -51,11 +61,23 @@ jobs:
       EXPO_PUBLIC_SUPABASE_ANON_KEY: simulator-check
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The impact step diffs the pull request against its merge base.
+          fetch-depth: 0
+
+      # Uses only Node and git, so it runs before anything is installed.
+      - name: Choose the flows
+        id: impact
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: tools/test-impact/choose.sh maestro
 
       # Downloading Maestro takes about 30 s and needs nothing from the
       # steps below, so it runs in the background. The wait step before the
       # flows checks that it finished with exit 0.
       - name: Download Maestro in the background
+        if: steps.impact.outputs.zero != 'true'
         run: |
           export BG="$RUNNER_TEMP/bg"; mkdir -p "$BG"; echo "BG=$BG" >> "$GITHUB_ENV"
           { nohup bash -c '
@@ -69,13 +91,16 @@ jobs:
           ' > "$BG/maestro.log" 2>&1 < /dev/null; echo $? > "$BG/maestro.exit"; } > /dev/null 2>&1 &
 
       - uses: actions/setup-node@v4
+        if: steps.impact.outputs.zero != 'true'
         with:
           node-version: 22
           cache: npm
 
       - run: npm ci
+        if: steps.impact.outputs.zero != 'true'
 
       - name: Set the CI bundle id
+        if: steps.impact.outputs.zero != 'true'
         run: |
           jq --arg id "$APP_ID" '.expo.ios.bundleIdentifier //= $id' app.json > app.json.tmp
           mv app.json.tmp app.json
@@ -88,6 +113,7 @@ jobs:
       # JavaScript under src/ is not an input, so a JS-only change restores
       # the cache. Runs after the bundle-id step, which changes app.json.
       - name: Fingerprint the native inputs
+        if: steps.impact.outputs.zero != 'true'
         id: native-key
         run: |
           FINGERPRINT=$(npx @expo/fingerprint fingerprint:generate --platform ios \
@@ -100,6 +126,7 @@ jobs:
           echo "cas-prefix=maestro-ios-cas-$ImageOS-$XCODE-" >> "$GITHUB_OUTPUT"
 
       - name: Restore the cached native build
+        if: steps.impact.outputs.zero != 'true'
         id: native-cache
         uses: actions/cache/restore@v5
         with:
@@ -112,7 +139,7 @@ jobs:
       # cache hits. lookup-only checks the key without downloading 1+ GB.
       - name: Look up master's compilation cache
         id: master-cas
-        if: github.event_name == 'push'
+        if: steps.impact.outputs.zero != 'true' && github.event_name == 'push'
         uses: actions/cache/restore@v5
         with:
           path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
@@ -122,6 +149,7 @@ jobs:
       # Build on an app-cache miss, or on master when its store is missing.
       # A PR hit skips the build as before.
       - name: Decide whether to build
+        if: steps.impact.outputs.zero != 'true'
         id: build
         run: |
           NEEDED=false
@@ -141,7 +169,7 @@ jobs:
       # (ccache did not work here: on Xcode 26 clang never went through
       # React Native's ccache wrapper, runs 46239368818 and 46310602349.)
       - name: Restore the compilation cache
-        if: steps.build.outputs.needed == 'true'
+        if: steps.impact.outputs.zero != 'true' && steps.build.outputs.needed == 'true'
         uses: actions/cache/restore@v5
         with:
           path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
@@ -149,7 +177,7 @@ jobs:
           restore-keys: ${{ steps.native-key.outputs.cas-prefix }}
 
       - name: Build a Release app for the iOS Simulator
-        if: steps.build.outputs.needed == 'true'
+        if: steps.impact.outputs.zero != 'true' && steps.build.outputs.needed == 'true'
         run: |
           # On a master app-cache hit the restored app is replaced by this
           # build of the same fingerprint.
@@ -174,7 +202,7 @@ jobs:
       # Saved on master only. Each store is about 1.1 GB and the repo's
       # caches are near the 10 GB limit; PRs restore master's store.
       - name: Save the compilation cache
-        if: github.event_name == 'push' && steps.master-cas.outputs.cache-hit != 'true'
+        if: steps.impact.outputs.zero != 'true' && github.event_name == 'push' && steps.master-cas.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
@@ -183,7 +211,7 @@ jobs:
       # Saved right after the build, so a later failing flow still leaves
       # the cache for the next run.
       - name: Save the native build to the cache
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.impact.outputs.zero != 'true' && steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: build
@@ -196,6 +224,7 @@ jobs:
       # breaks the app's signature, so it is signed again (ad hoc, as Xcode
       # signs Simulator builds), keeping its entitlements.
       - name: Put a fresh JS bundle in the app
+        if: steps.impact.outputs.zero != 'true'
         run: |
           APP=$(ls -d build/*.app)
           if /usr/libexec/PlistBuddy -c 'Print :RCTUseAssetCatalog' "$APP/Info.plist" 2>/dev/null | grep -qiE '^(true|yes|1)$'; then
@@ -231,6 +260,7 @@ jobs:
       # 46244552928, 46329229614), and the bundle, 22 s alone and 3m24s
       # under the boot (runs 46330410820, 46331285922).
       - name: Boot a simulator
+        if: steps.impact.outputs.zero != 'true'
         run: |
           UDID=$(xcrun simctl list devices available -j \
             | jq -r '[.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name | test("^iPhone"))] | last | .udid')
@@ -242,6 +272,7 @@ jobs:
       # Wait for the background Maestro download, then install the app with
       # its fresh bundle.
       - name: Wait for the simulator and Maestro, then install the app
+        if: steps.impact.outputs.zero != 'true'
         run: |
           for job in simulator maestro; do
             until [ -f "$BG/$job.exit" ]; do sleep 1; done
@@ -263,6 +294,7 @@ jobs:
       # 2. that bundle's source map carries every file under src/ exactly as
       #    this commit has it (git show HEAD:<file>).
       - name: "Canary: the installed app runs this commit's JS"
+        if: steps.impact.outputs.zero != 'true'
         run: |
           INSTALLED="$(xcrun simctl get_app_container "$UDID" "$APP_ID" app)/main.jsbundle"
           node - "$INSTALLED" "$RUNNER_TEMP/bundle" <<'JS'
@@ -301,21 +333,31 @@ jobs:
           JS
 
       - name: Run the Maestro flows
+        if: steps.impact.outputs.zero != 'true'
         env:
           # A restored build reaches this step minutes sooner after the
           # simulator boots, and the default driver start time ran out once
           # (run 46228974559). Milliseconds.
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "180000"
+          MODE: ${{ steps.impact.outputs.mode }}
+          RUN: ${{ steps.impact.outputs.run }}
         run: |
           # No "maestro --version" here: it is a second JVM start (about 25 s,
           # run 46330410820). The version is the one downloaded above.
-          maestro --device "$UDID" test .maestro \
+          # Impacted mode lists the flow files; otherwise the whole folder.
+          FLOWS=(.maestro)
+          if [ "$MODE" = impacted ]; then
+            read -ra NAMES <<< "$RUN"
+            FLOWS=("${NAMES[@]/#/.maestro/}")
+          fi
+          echo "Flows: ${FLOWS[*]}"
+          maestro --device "$UDID" test "${FLOWS[@]}" \
             -e APP_ID="$APP_ID" \
             --test-output-dir maestro-output \
             --format junit --output maestro-output/report.xml
 
       - name: Upload screenshots
-        if: always()
+        if: always() && steps.impact.outputs.zero != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: screenshots
@@ -324,7 +366,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Maestro logs and report
-        if: always()
+        if: always() && steps.impact.outputs.zero != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: maestro-logs
