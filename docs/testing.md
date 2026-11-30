@@ -73,3 +73,12 @@ The three rules live in [`tools/oxlint/test-policy/`](../tools/oxlint/test-polic
 oxlint finds files in `__mocks__`, `__tests__`, and `*.test.*` with no extra configuration, and `oxlint.config.ts` does not ignore them.
 
 Rule sources are linted by the `anti-slop` plugin like the rest of the app.
+
+## What a pull request runs
+
+A pull request runs only the tests its changes reach. `tools/test-impact/impact.mjs` picks them, and each job's summary lists what ran, why, and what was left out.
+
+- Vitest (the Tests job): the test files that import a changed file, through Vitest's own import graph. The job starts the local Supabase when a chosen test reaches a test helper (`tests/**/helpers/`), in any folder.
+- Maestro (the maestro-ios job): the flows whose screens are a changed file or import it. `tools/test-impact/flow-map.json` lists the screens of each flow. Add a new flow there, and add a new screen to the flows that go through it. A flow missing from the map, or a changed file that no mapped screen reaches, runs every flow.
+
+A change to a shared input runs everything: dependencies, `app.json`, the Vitest, TypeScript, Babel or Metro config, test helpers, Maestro subflows, `src/lib/backend.ts`, the theme, `src/app/_layout.tsx`, the workflows and the impact script or map. A change under `supabase/` runs every Vitest file. If the list cannot be computed, everything runs. A push to master, the nightly run and a manual run always run everything.
