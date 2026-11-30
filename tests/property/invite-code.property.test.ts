@@ -1,5 +1,5 @@
 /**
- * Invite codes, on both sides of the wire: the generator in the database
+ * PROOF for #12 (needsDb). Invite codes, on both sides of the wire: the generator in the database
  * that makes them, and the pure functions on the phone that read them.
  */
 import fc from 'fast-check';
