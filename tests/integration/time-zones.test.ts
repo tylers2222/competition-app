@@ -18,6 +18,8 @@ import {
   admin,
   boardTotal,
   closeDueDays,
+  makeAccount,
+  makeCrew,
   makeScoringGame,
   putMetrics,
   scoredDay,
@@ -191,6 +193,72 @@ describe('the time zone a game counts a player s days in', () => {
     );
 
     expect(utc!.first_day).toBe(addDays(firstDay, -1));
+  });
+
+  it('finding 21: Home is told there is no game while start_game has not run', async () => {
+    // The owner has inserted next week's game and not run setup yet, so it
+    // has no dates and no zone.
+    const owner = await makeAccount('Owner', 'Test');
+    const crew = await makeCrew({ ownerId: owner.userId });
+
+    const { data: before, error } = await owner.client.rpc('game_board', {
+      p_crew_id: crew.crewId,
+    });
+
+    expect(error).toBeNull();
+    // The "no game yet" shape Home already draws, never a game with null
+    // dates or a null zone for the phone to read days in.
+    expect(before.game).toBeNull();
+    expect(before.players.map((player: { user_id: string }) => player.user_id)).toEqual([
+      owner.userId,
+    ]);
+
+    const [game] = await sql<{ id: string }>(
+      'select id::text from public.games where crew_id = $1::uuid',
+      [crew.crewId],
+    );
+
+    const { data: started } = await admin.rpc('start_game', {
+      p_game_id: game!.id,
+      p_time_zone: 'Etc/GMT-10',
+    });
+
+    expect(started.status).toBe('ok');
+
+    // Once setup has run, every field the app's Game type says is a string is
+    // one.
+    const { data: after } = await owner.client.rpc('game_board', { p_crew_id: crew.crewId });
+
+    expect(after.game.id).toBe(game!.id);
+    expect(after.game.state).toBe('upcoming');
+
+    expect(after.game).toEqual(
+      expect.objectContaining({
+        starts_at: expect.any(String),
+        ends_at: expect.any(String),
+        first_day: expect.any(String),
+        last_day: expect.any(String),
+        time_zone: 'Etc/GMT-10',
+      }),
+    );
+  });
+
+  it('finding 21: a game not set up does not hide the crew s last game', async () => {
+    // A game that ended last week, set up, and the next one inserted without
+    // setup: the board keeps showing the one that has days.
+    const ended = await makeScoringGame({ firstDayOffset: -10, lastDayOffset: -3 });
+
+    await sql(
+      `insert into public.games (crew_id, starts_at, ends_at)
+       values ($1::uuid, now() - interval '1 hour', now() + interval '7 days')`,
+      [ended.crewId],
+    );
+
+    const { data: board } = await ended.me.client.rpc('game_board', { p_crew_id: ended.crewId });
+
+    expect(board.game.id).toBe(ended.gameId);
+    expect(board.game.state).toBe('ended');
+    expect(board.game.time_zone).toBe(ended.timeZone);
   });
 
   it('finding 5: a new player s zone is pinned from their account, once', async () => {

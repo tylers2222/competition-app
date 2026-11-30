@@ -2095,6 +2095,7 @@ declare
   v_scored int := 0;
   v_ignored int := 0;
   v_measured_at timestamptz;
+  v_at timestamptz;
   v_hit boolean;
   v_stored boolean;
   v_in_time boolean;
@@ -2146,7 +2147,7 @@ begin
     -- version this build has, that is one row.
     for v_game in
       select g.id, g.ends_at, g.scoring_version, st.data_deadline_hours as hours,
-             p.time_zone as tz
+             st.night_starts_at_hour as night_hour, p.time_zone as tz
       from public.games g
       join public.game_participants p on p.game_id = g.id and p.user_id = v_uid
       join public.scoring_settings st on st.scoring_version = g.scoring_version
@@ -2173,6 +2174,22 @@ begin
       v_in_time := now() < public.item_deadline_at(v_item.id, v_date, v_tz,
                                                    v_game.ends_at, v_game.hours);
 
+      -- The time the phone gives is kept only when it can be true: not after
+      -- now, and inside the row's own local day, reaching back to where the
+      -- night before it starts (a night belongs to the morning it ends on).
+      -- A time outside that is dropped and the row reads as arriving when it
+      -- arrived. It is not refused: a phone with a wrong clock still owes its
+      -- totals, and the time moves no points, since the deadline reads
+      -- reported_at. A row dated next week no longer sits first in Home's
+      -- "Latest" until then (QA round 2, finding 22; H-5, J5.5).
+      v_at := case
+        when v_measured_at <= now()
+         and v_measured_at >= public.day_start_at(v_date - 1, v_tz)
+                              + make_interval(hours => v_game.night_hour)
+         and v_measured_at < public.day_start_at(v_date + 1, v_tz)
+        then v_measured_at
+      end;
+
       -- A total that arrives after the deadline never replaces the one that
       -- was in on time: the day is closed on what was there then, and
       -- overwriting it would turn a scored day into a day with no data
@@ -2183,7 +2200,7 @@ begin
       -- run read "just now" all day and shuffled Home's "Latest" (H-5, D-1).
       insert into public.daily_metrics as m (user_id, scoring_item_id, local_date,
                                              value, reported_at, measured_at)
-      values (v_uid, v_item.id, v_date, v_value, now(), v_measured_at)
+      values (v_uid, v_item.id, v_date, v_value, now(), v_at)
       on conflict (user_id, scoring_item_id, local_date) do update
         set value = excluded.value,
             reported_at = excluded.reported_at,
@@ -2215,9 +2232,19 @@ begin
         return jsonb_build_object('status', 'invalid_input');
       end if;
 
+      -- No game, so no pinned zone: the same bound, as wide as the date is
+      -- anywhere on Earth (UTC+14 to UTC-12), with a day of slack for the
+      -- night before.
+      v_at := case
+        when v_measured_at <= now()
+         and v_measured_at >= ((v_date - 1)::timestamp at time zone 'Etc/GMT-14')
+         and v_measured_at < ((v_date + 1)::timestamp at time zone 'Etc/GMT+12')
+        then v_measured_at
+      end;
+
       insert into public.daily_metrics (user_id, scoring_item_id, local_date,
                                         value, reported_at, measured_at)
-      values (v_uid, v_item.id, v_date, v_value, now(), v_measured_at)
+      values (v_uid, v_item.id, v_date, v_value, now(), v_at)
       on conflict (user_id, scoring_item_id, local_date) do nothing;
     end if;
 
@@ -2497,6 +2524,11 @@ begin
   select g.* into v_game
   from public.games g
   where g.crew_id = p_crew_id and g.voided_at is null
+    -- A game start_game() has not set up has no dates and no zone, so it has
+    -- no days to draw and nothing of it scores. Home is told there is no game
+    -- rather than handed a game with null dates (QA round 2, finding 21).
+    and g.first_day is not null and g.last_day is not null
+    and g.time_zone is not null
   order by (case when now() >= g.starts_at and now() < g.ends_at then 0
                  when now() < g.starts_at then 1
                  else 2 end),

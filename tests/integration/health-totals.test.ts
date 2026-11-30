@@ -149,4 +149,59 @@ describe('what a Health day says about when it happened', () => {
     expect(after!.no_data).toBe(true);
     expect(after!.total_points).toBe(closed!.total_points);
   });
+  it('finding 22: a time the day cannot hold is dropped, and the total still scores', async () => {
+    const game = await makeScoringGame({ localHour: 14 });
+
+    // Four times the phone could send with today's run. Each is read in the
+    // crew's zone: last night at 22:00 (inside the night window), an hour
+    // from now, next week, and last year.
+    const [times] = await sql<{ night: string; soon: string; week: string; year: string }>(
+      `select (($1::date::timestamp - interval '2 hours') at time zone $2)::text as night,
+              (now() + interval '1 hour')::text as soon,
+              (now() + interval '7 days')::text as week,
+              (now() - interval '1 year')::text as year`,
+      [game.today, game.timeZone],
+    );
+
+    const sendRun = async (at: string, value: number) => {
+      const { data } = await game.me.client.rpc('submit_daily_totals', {
+        p_rows: [{ item: 'run', local_date: game.today, value, at: new Date(at).toISOString() }],
+      });
+
+      expect(data.status).toBe('ok');
+
+      return metric(game.me.userId, 'run', game.today);
+    };
+
+    // A run that ended late last night belongs to this morning's day: kept.
+    const night = await sendRun(times!.night, 5000);
+
+    expect(new Date(night.measured_at!).toISOString()).toBe(new Date(times!.night).toISOString());
+
+    // Times that cannot be true of this day are not kept, so the row reads
+    // as arriving when it arrived, and the value still lands.
+    for (const [at, value] of [
+      [times!.soon, 5100],
+      [times!.year, 5200],
+      // Last, so a kept time would be the one Home sorts by.
+      [times!.week, 5300],
+    ] as const) {
+      const row = await sendRun(at, value);
+
+      expect(row.measured_at).toBeNull();
+      expect(Number(row.value)).toBe(value);
+    }
+
+    // Home's "Latest" for this player is no longer dated next week.
+    const { data: board } = await game.me.client.rpc('game_board', { p_crew_id: game.crewId });
+    const me = board.players.find((player: { user_id: string }) => player.user_id === game.me.userId);
+
+    expect(me.latest).not.toBeNull();
+    expect(new Date(me.latest.at).getTime()).toBeLessThanOrEqual(Date.now() + 60_000);
+
+    // The ledger's own "when" falls back to the arrival, not next week.
+    const scored = await scoredDay(game.gameId, game.me.userId, 'run', game.today);
+
+    expect(new Date(scored!.recorded_at!).getTime()).toBeLessThanOrEqual(Date.now() + 60_000);
+  });
 });

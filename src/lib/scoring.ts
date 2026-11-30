@@ -204,6 +204,11 @@ export type BoardPlayer = {
 
 export type GameBoard = {
   crew: { id: string; name: string };
+  /**
+   * Null when the crew has no game with days yet: none at all, or only one
+   * that start_game has not set up (no dates, no zone). A game sent here
+   * always has every field of `Game`.
+   */
   game: Game | null;
   me: string;
   /** Sorted by place, then name. */
