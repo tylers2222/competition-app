@@ -195,6 +195,20 @@ before the deadline, and `submit_daily_totals` never lets a late total
 overwrite one that was in on time. So late data changes no points, and the
 penalty and the ended streak stay (SPEC 5.4, SC-7, SC-16).
 
+`reported_at` is when a value arrived, and it moves only when the value
+does, so a phone pushing the same total on every screen open does not
+restamp it. When the thing happened is a different fact, kept in
+`measured_at`: the phone sends it for a workout, where Health has a sample
+end, and that is what a screen says out loud ("5.2 km this morning"). A day
+of steps accumulates and has no such moment, so it falls back to its
+arrival.
+
+Once a game has ended, a day of it that already closed is never written
+again, whatever path asks: the one writer refuses (SC-14, E-1). The close
+itself still runs once after the end, because a day whose deadline was the
+game end is due the moment the game ends and its penalty belongs to the
+final board.
+
 `close_due_days(game_id)` closes every day whose deadline has passed and
 retries the tasks a scorer left waiting. It is idempotent and returns how many
 days it closed, which is why the timed job, every read function and the tests
@@ -209,7 +223,7 @@ Seven reads, each the whole read path for one screen: `scoring_config`,
 `game_board`, `my_day`, `my_item_detail`, `my_multipliers`, `task_result`,
 `member_game`.
 
-Not one of the fourteen new tables is readable or writable from the app. Row
+Not one of the fifteen new tables is readable or writable from the app. Row
 rules are on with no policy and no privilege is granted, so there is no table
 path to another member's daily totals, targets, baselines, ledger reasons,
 task words or proof, and no path at all to writing points (B-8, B-9). The
@@ -221,18 +235,35 @@ the game's due days first, so none of them is read-only.
 
 ### What the owner script does, with the service key
 
-- `start_game(game_id)` fills in the game's dates, adds every current crew
-  member as a player, and freezes each player's targets from the rules and
-  their profile. A game has no players and no targets until it has run. It is
-  idempotent: running it again adds whoever joined since and leaves every
-  frozen target alone.
+- `start_game(game_id, time_zone)` sets the crew's zone for the game, fills
+  in the game's dates by reading `starts_at` and `ends_at` in it, adds every
+  current crew member as a player with their own zone pinned, and freezes
+  each player's targets from the rules and their profile. A game has no
+  players, no dates and no targets until it has run, and with no zone on the
+  game and none passed it answers `no_time_zone` and writes nothing: there is
+  no UTC fallback, because reading those instants in UTC moves a crew's whole
+  game by a day. It is idempotent: running it again adds whoever joined
+  since, and leaves every frozen target and every pinned zone alone.
 - `set_baseline(game_id, user_id, item, value, period_days)` writes "your
-  usual" and rescores the game's days for that item. The Health history read
-  that produces the number is still to be built (SPEC 11.2).
+  usual" and rescores the game's days for that item. It refuses with
+  `game_ended` once the game is over, because a baseline written then would
+  move a final board (SC-14). The Health history read that produces the
+  number is still to be built (SPEC 11.2).
 - `strike_scored_item(scored_item_id, reason)` is what a struck challenge will
   call in slice 2. It stops the row counting and scores the item's later days
   again, so a streak built on a struck day breaks.
 - `close_due_days()` is the timed job.
+
+### Which zone a day belongs to
+
+Every local day, deadline and "today" is read in the zone pinned on the
+player's `game_participants` row, written once when they join the game. It is
+never read from `users.timezone`, which the app itself writes: a deadline
+measured against a column the phone can set is a deadline a member can move,
+and the phone would also be counting its days in a different zone from the
+server. `scoring_config` and `game_board` send the pinned zone back to the
+app, which reads its own "today" from it. A change to `users.timezone` counts
+from the next game.
 
 ### Two things to know
 

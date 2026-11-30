@@ -35,15 +35,16 @@ describe('a day outside the safe range', () => {
     expect(Number(limits!.safe_max)).toBeGreaterThan(0);
     expect(limits!.baseline_bonus).toBeGreaterThan(0);
 
-    // "Your usual" is well under the night, so the bonus would land.
-    await setBaseline(game.gameId, game.me.userId, 'sleep', 400);
-
     const tooLong = Number(limits!.safe_max) + 60;
 
+    // The night first, then "your usual", well under it so the bonus would
+    // land. Setting the baseline is what rescores and closes the day, so a
+    // night written after it would arrive at a day already closed empty.
     await putMetrics(
       [{ userId: game.me.userId, item: 'sleep', localDate: night, value: tooLong }],
       game.timeZone,
     );
+    await setBaseline(game.gameId, game.me.userId, 'sleep', 400);
     await closeDueDays(game.gameId);
 
     const day = await scoredDay(game.gameId, game.me.userId, 'sleep', night);
@@ -63,11 +64,11 @@ describe('a day outside the safe range', () => {
     const game = await makeScoringGame({ localHour: 20 });
     const night = addDays(game.today, -2);
 
-    await setBaseline(game.gameId, game.me.userId, 'sleep', 400);
     await putMetrics(
       [{ userId: game.me.userId, item: 'sleep', localDate: night, value: 490 }],
       game.timeZone,
     );
+    await setBaseline(game.gameId, game.me.userId, 'sleep', 400);
     await closeDueDays(game.gameId);
 
     const day = await scoredDay(game.gameId, game.me.userId, 'sleep', night);
