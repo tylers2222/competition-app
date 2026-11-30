@@ -4,8 +4,9 @@ name: Maestro
 # touches app code, native config, dependencies, the Maestro flows or this
 # file. package.json and package-lock.json are in the list because a
 # dependency change can change the native build (see the cache below).
-# The push to master runs seed the native build cache: a PR can restore a
-# cache saved on master, but not one saved on another PR.
+# The push to master runs seed the native build cache and the compilation
+# cache: a PR can restore a cache saved on master, but not one saved on
+# another PR.
 on:
   pull_request:
     paths: &paths
@@ -30,8 +31,9 @@ jobs:
   maestro-ios:
     # Standard GitHub-hosted arm64 runner: free on a public repo.
     runs-on: macos-26
-    # A cold native build took 39 min after #6 (run 46230820306).
-    timeout-minutes: 60
+    # A cold native build took 39 min after #6 (run 46230820306) and 59 min
+    # on a slow runner (run 46310602349).
+    timeout-minutes: 90
     env:
       CI: "1"
       # app.json carries the bundle id on this branch, and the step below
@@ -39,6 +41,8 @@ jobs:
       # has none, so CI never has to invent one over a real one.
       APP_ID: dev.competition.app.ci
       MAESTRO_VERSION: 2.12.1
+      # Maestro sends anonymous analytics at each start unless this is set.
+      MAESTRO_CLI_NO_ANALYTICS: "1"
       # The bundle inlines whatever EXPO_PUBLIC_* holds, and the app reads
       # them at startup, so the build needs values. Sign-in and every call
       # are tapped on the simulator, which reaches no project: these are
@@ -47,6 +51,22 @@ jobs:
       EXPO_PUBLIC_SUPABASE_ANON_KEY: simulator-check
     steps:
       - uses: actions/checkout@v4
+
+      # Downloading Maestro takes about 30 s and needs nothing from the
+      # steps below, so it runs in the background. The wait step before the
+      # flows checks that it finished with exit 0.
+      - name: Download Maestro in the background
+        run: |
+          export BG="$RUNNER_TEMP/bg"; mkdir -p "$BG"; echo "BG=$BG" >> "$GITHUB_ENV"
+          { nohup bash -c '
+            set -euo pipefail
+            date -u +"%T download Maestro $MAESTRO_VERSION"
+            curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
+              "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+            unzip -q "$RUNNER_TEMP/maestro.zip" -d "$HOME/.maestro-unzip"
+            mv "$HOME/.maestro-unzip/maestro" "$HOME/.maestro"
+            date -u +"%T Maestro ready"
+          ' > "$BG/maestro.log" 2>&1 < /dev/null; echo $? > "$BG/maestro.exit"; } > /dev/null 2>&1 &
 
       - uses: actions/setup-node@v4
         with:
@@ -76,6 +96,8 @@ jobs:
           KEY="maestro-ios-app-$ImageOS-$XCODE-$FINGERPRINT"
           echo "Native cache key: $KEY"
           echo "key=$KEY" >> "$GITHUB_OUTPUT"
+          echo "cas-key=maestro-ios-cas-$ImageOS-$XCODE-$FINGERPRINT" >> "$GITHUB_OUTPUT"
+          echo "cas-prefix=maestro-ios-cas-$ImageOS-$XCODE-" >> "$GITHUB_OUTPUT"
 
       - name: Restore the cached native build
         id: native-cache
@@ -84,9 +106,79 @@ jobs:
           path: build
           key: ${{ steps.native-key.outputs.key }}
 
+      # A PR restores its compilation cache from master (it cannot read
+      # another PR's), so master keeps a store for its current fingerprint:
+      # a master run builds when the store is missing, even when the app
+      # cache hits. lookup-only checks the key without downloading 1+ GB.
+      - name: Look up master's compilation cache
+        id: master-cas
+        if: github.event_name == 'push'
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
+          key: ${{ steps.native-key.outputs.cas-key }}
+          lookup-only: true
+
+      # Build on an app-cache miss, or on master when its store is missing.
+      # A PR hit skips the build as before.
+      - name: Decide whether to build
+        id: build
+        run: |
+          NEEDED=false
+          if [ "${{ steps.native-cache.outputs.cache-hit }}" != true ]; then NEEDED=true; fi
+          if [ "${{ github.event_name }}" = push ] && [ "${{ steps.master-cas.outputs.cache-hit }}" != true ]; then NEEDED=true; fi
+          echo "Build the native app: $NEEDED"
+          echo "needed=$NEEDED" >> "$GITHUB_OUTPUT"
+
+      # On a miss the app is built from this commit's native inputs. Most of
+      # that time is clang compiling the pods that ship as source (RNScreens,
+      # Reanimated, Worklets and more). Xcode 26's compilation cache keeps
+      # each compile's output in a content-addressed store (CAS) keyed on its
+      # exact inputs (sources, headers, flags, compiler), so the store from
+      # the nearest older fingerprint (restore-keys) is safe to start from:
+      # a file whose inputs changed is compiled again, one that did not is
+      # reused. The .app itself is never reused across fingerprints.
+      # (ccache did not work here: on Xcode 26 clang never went through
+      # React Native's ccache wrapper, runs 46239368818 and 46310602349.)
+      - name: Restore the compilation cache
+        if: steps.build.outputs.needed == 'true'
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
+          key: ${{ steps.native-key.outputs.cas-key }}
+          restore-keys: ${{ steps.native-key.outputs.cas-prefix }}
+
       - name: Build a Release app for the iOS Simulator
-        if: steps.native-cache.outputs.cache-hit != 'true'
-        run: npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
+        if: steps.build.outputs.needed == 'true'
+        run: |
+          # On a master app-cache hit the restored app is replaced by this
+          # build of the same fingerprint.
+          rm -rf build
+          # xcodebuild applies this file on top of every target's settings.
+          XCCONFIG="$RUNNER_TEMP/compile-cache.xcconfig"
+          printf '%s\n' \
+            'COMPILATION_CACHE_ENABLE_CACHING = YES' \
+            'CLANG_ENABLE_COMPILE_CACHE = YES' \
+            'SWIFT_ENABLE_COMPILE_CACHE = YES' > "$XCCONFIG"
+          export XCODE_XCCONFIG_FILE="$XCCONFIG"
+          # The bundle the Xcode phase would embed is replaced by the fresh
+          # one below on every run, so the build skips making it (about 30 s).
+          export SKIP_BUNDLING=1
+          ls -d ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex 2>/dev/null \
+            && du -sh ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex || echo "No compilation cache restored"
+          npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
+          echo "::group::Compilation cache after the build"
+          find ~/Library/Developer/Xcode/DerivedData ios/build -maxdepth 3 -iname '*CompilationCache*' -exec du -sh {} + 2>/dev/null || true
+          echo "::endgroup::"
+
+      # Saved on master only. Each store is about 1.1 GB and the repo's
+      # caches are near the 10 GB limit; PRs restore master's store.
+      - name: Save the compilation cache
+        if: github.event_name == 'push' && steps.master-cas.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
+          key: ${{ steps.native-key.outputs.cas-key }}
 
       # Saved right after the build, so a later failing flow still leaves
       # the cache for the next run.
@@ -111,7 +203,9 @@ jobs:
             exit 1
           fi
           ENTRY=$(node -e "require('expo/scripts/resolveAppEntry')" "$PWD" ios absolute)
-          rm -rf "$APP/main.jsbundle" "$APP/assets"
+          # Bundled to a folder outside the app first, with its source map,
+          # so the canary below can compare the installed app with it.
+          OUT="$RUNNER_TEMP/bundle"; rm -rf "$OUT"; mkdir -p "$OUT/assets"
           npx expo export:embed \
             --entry-file "$ENTRY" \
             --platform ios \
@@ -119,28 +213,92 @@ jobs:
             --minify false \
             --bytecode \
             --reset-cache \
-            --bundle-output "$APP/main.jsbundle" \
-            --assets-dest "$APP"
+            --bundle-output "$OUT/main.jsbundle" \
+            --sourcemap-output "$OUT/main.jsbundle.map" \
+            --assets-dest "$OUT/assets"
+          rm -rf "$APP/main.jsbundle" "$APP/assets"
+          cp "$OUT/main.jsbundle" "$APP/main.jsbundle"
+          cp -R "$OUT/assets/." "$APP/"
           codesign --force --sign - --timestamp=none \
             --preserve-metadata=identifier,entitlements,flags "$APP"
           codesign --verify --verbose=2 "$APP"
-          echo "Bundle for ${GITHUB_SHA}: $(shasum -a 256 "$APP/main.jsbundle")"
+          echo "Bundle for ${GITHUB_SHA}: $(shasum -a 256 "$OUT/main.jsbundle")"
           echo "Native build from cache: ${{ steps.native-cache.outputs.cache-hit == 'true' }}"
 
-      - name: Boot a simulator and install the app
+      # The simulator boots after the JS steps, not under them. Booting it in
+      # the background slowed every step it overlapped 3-10x on these 3-CPU
+      # runners, more than the boot it hid: npm ci and the restores (runs
+      # 46244552928, 46329229614), and the bundle, 22 s alone and 3m24s
+      # under the boot (runs 46330410820, 46331285922).
+      - name: Boot a simulator
         run: |
           UDID=$(xcrun simctl list devices available -j \
             | jq -r '[.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name | test("^iPhone"))] | last | .udid')
-          echo "Simulator: $UDID"
+          echo "Simulator: $UDID"; echo "$UDID" > "$BG/udid"
           xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" build/*.app
-          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          date -u +"%T booted" > "$BG/simulator.log"; echo 0 > "$BG/simulator.exit"
 
-      - name: Install Maestro
+      # Wait for the background Maestro download, then install the app with
+      # its fresh bundle.
+      - name: Wait for the simulator and Maestro, then install the app
         run: |
-          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          for job in simulator maestro; do
+            until [ -f "$BG/$job.exit" ]; do sleep 1; done
+            echo "::group::$job (background) log"; cat "$BG/$job.log"; echo "::endgroup::"
+            if [ "$(cat "$BG/$job.exit")" != 0 ]; then echo "::error::$job failed in the background"; exit 1; fi
+          done
+          UDID=$(cat "$BG/udid")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+          date -u +"%T install start"
+          xcrun simctl install "$UDID" build/*.app
+          date -u +"%T install done"
+
+      # Stale-bundle canary. Fails when the app installed on the simulator
+      # does not hold the JS bundled from this run's commit, which is the
+      # false pass a cached .app could give. It reads the bundle out of the
+      # installed app (not the file the bundle step wrote) and checks:
+      # 1. its bytes equal the bundle made in this run, and
+      # 2. that bundle's source map carries every file under src/ exactly as
+      #    this commit has it (git show HEAD:<file>).
+      - name: "Canary: the installed app runs this commit's JS"
+        run: |
+          INSTALLED="$(xcrun simctl get_app_container "$UDID" "$APP_ID" app)/main.jsbundle"
+          node - "$INSTALLED" "$RUNNER_TEMP/bundle" <<'JS'
+          const fs = require('fs'), path = require('path'), crypto = require('crypto');
+          const { execFileSync } = require('child_process');
+          const [installed, out] = process.argv.slice(2);
+          const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+          const fail = (m) => { console.log(`::error::Stale-bundle canary: ${m}`); process.exit(1); };
+          if (!fs.existsSync(installed)) fail(`no main.jsbundle in the installed app (${installed})`);
+          const fresh = path.join(out, 'main.jsbundle');
+          if (!fs.existsSync(fresh)) fail('no bundle was made in this run');
+          const [a, b] = [sha(installed), sha(fresh)];
+          console.log(`installed app bundle ${a}\nbundle made in this run ${b}`);
+          if (a !== b) fail('the installed app holds a bundle that was not made in this run');
+          const map = JSON.parse(fs.readFileSync(fresh + '.map', 'utf8'));
+          if (!Array.isArray(map.sourcesContent)) fail('the source map has no sourcesContent');
+          // Files under src/ that git tracks at this commit. Metro names
+          // sources from the project root (/src/app/x.tsx) and adds virtual
+          // modules (src/app?ctx=...) that are not files; those are skipped.
+          const tracked = new Set(execFileSync('git', ['ls-files', 'src'], { encoding: 'utf8' }).split('\n').filter(Boolean));
+          const inMap = new Map();
+          map.sources.forEach((s, i) => {
+            const rel = s.replace(/^\//, '');
+            if (tracked.has(rel)) inMap.set(rel, map.sourcesContent[i]);
+          });
+          if (inMap.size === 0) {
+            console.log(`${map.sources.length} sources, for example:\n${map.sources.slice(0, 5).join('\n')}`);
+            console.log(`sourcesContent entries: ${map.sourcesContent.length}`);
+            fail('the source map names no file under src/');
+          }
+          for (const [rel, content] of inMap) {
+            const head = execFileSync('git', ['show', `HEAD:${rel}`], { encoding: 'utf8' });
+            if (content !== head) fail(`${rel} in the bundle differs from ${rel} at ${process.env.GITHUB_SHA}`);
+          }
+          console.log(`OK: ${inMap.size} files under src/ in the installed bundle match commit ${process.env.GITHUB_SHA}`);
+          JS
 
       - name: Run the Maestro flows
         env:
@@ -149,7 +307,8 @@ jobs:
           # (run 46228974559). Milliseconds.
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "180000"
         run: |
-          maestro --version
+          # No "maestro --version" here: it is a second JVM start (about 25 s,
+          # run 46330410820). The version is the one downloaded above.
           maestro --device "$UDID" test .maestro \
             -e APP_ID="$APP_ID" \
             --test-output-dir maestro-output \

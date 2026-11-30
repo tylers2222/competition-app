@@ -49,6 +49,7 @@ Verified facts about the libraries and tools in this app. One heading per librar
 ## actions/cache
 
 - `actions/cache/restore` outputs `cache-hit` (exact key match). A PR can restore caches saved on the default branch, not caches from other PRs, so the Maestro workflow also runs on push to master. Source: https://github.com/actions/cache and restore/README.md (29 Nov 2026).
+- `actions/cache/restore@v5` has `lookup-only: true`: it sets `cache-hit` for the exact key without downloading the cache. `actions/cache/save` with a key that already exists only warns; check `cache-hit` first to skip it. Source: https://github.com/actions/cache/blob/v5/restore/action.yml and save/README.md (30 Nov 2026).
 
 ## Maestro CLI (continued)
 
@@ -88,3 +89,10 @@ Read from the published package (`lib/typescript/**`, `ios/*.swift`) for `@kings
 - It needs the background worker: "To start the pg_cron background worker, you need to add pg_cron to `shared_preload_libraries` in postgresql.conf", and it "may only be installed to one database in a cluster", by default `postgres`. Source: the pg_cron README (30 Nov 2026).
 - Whether the local Postgres container of `supabase start` preloads pg_cron is **not documented** on either page, and it is not verified here. So `close_due_days()` is scheduled inside a guarded block: the migration checks `pg_available_extensions`, catches a failed `create extension`, and raises a notice instead of failing. Every read function also closes the days of the game it reads, so a project with no pg_cron still closes days on time for anyone who opens the app; the job is what closes them for a member who does not.
 - `cron.schedule(job_name, schedule, command)`'s behaviour for a name that already has a job is not documented in the README, and the README's own `cron.job` definition has no name column. The migration therefore calls `cron.unschedule(name)` first, inside its own exception block, so applying it twice leaves one job either way.
+
+## Xcode 26 build caching (macos-26 runner, Xcode 26.6)
+
+- ccache does not engage: with React Native's ccache wrapper on, clang never goes through it (0 hits / 0 misses, empty cache saved). Xcode also does not pass the shell's `CCACHE_DIR` to compile tasks. Source: Maestro runs 46239368818 and 46310602349 (30 Nov 2026).
+- Xcode's own compilation cache works: set `COMPILATION_CACHE_ENABLE_CACHING = YES`, `CLANG_ENABLE_COMPILE_CACHE = YES`, `SWIFT_ENABLE_COMPILE_CACHE = YES` in a file named by `XCODE_XCCONFIG_FILE`. The store is `~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex` (about 2.5 GB for this app). Restoring the store from an older fingerprint cut a one-module native build from 34m21s to 9m35s. Source: runs 46322594244, 46326526614 (30 Nov 2026).
+- Swift compile caching stays off for ReactNativeHealthkit, ReactNativeHealthkitCore and NitroModules ("swift compiler caching requires explicit module build"); setting `SWIFT_ENABLE_EXPLICIT_MODULES = YES` in the same xcconfig builds fine but does not change that. Source: runs 46339606840, 46341871435 (30 Nov 2026).
+- Caching `~/Library/Caches/CocoaPods` cuts pod downloads 77 s to 27 s, but restore + save cost about the same, so the Maestro job does not use it. Source: run 46341871435 (30 Nov 2026).
