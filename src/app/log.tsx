@@ -33,6 +33,18 @@ import {
 } from '@/lib/scoring';
 import { MIN_TAP, color, radius, space, text } from '@/theme/tokens';
 
+/** What a refusal from `log_task` says on the screen (L-5). */
+function refusalMessage(status: string): string {
+  switch (status) {
+    case 'game_not_running':
+      return MESSAGES.gameNotRunning;
+    case 'not_in_game':
+      return MESSAGES.notInGame;
+    default:
+      return MESSAGES.somethingWentWrong;
+  }
+}
+
 /** J1.4's limits. The server enforces them too; these keep the button grey. */
 const MAX_DESCRIPTION = 500;
 const MAX_UNIT = 20;
@@ -210,7 +222,11 @@ export default function Log() {
       });
 
       if (result.status !== 'ok' || !result.task_id) {
-        setError(MESSAGES.somethingWentWrong);
+        // L-5: the two refusals the server keeps apart are worth keeping
+        // apart on the screen too. The button is already off on Home
+        // before the start and after the end; this is the same answer for
+        // the other ways in, and for a game that ended while Log was open.
+        setError(refusalMessage(result.status));
 
         return;
       }

@@ -40,6 +40,8 @@ export const MESSAGES = {
   somethingWentWrong: 'Something went wrong. Try again.',
   healthReadFailed: "Couldn't read Apple Health just now. Try again.",
   notALink: "That doesn't look like a link. Paste a web address.",
+  gameNotRunning: 'This game is not running, so there is nothing to log today.',
+  notInGame: 'You are not in a game yet.',
   cameraOff: 'Camera is off for this app. Turn it on in Settings, or choose a photo.',
 } as const;
 
