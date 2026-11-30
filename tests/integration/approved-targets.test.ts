@@ -233,6 +233,7 @@ describe('each approved rule gives the expected target', () => {
       weightKg: 82.4,
       birthYear: 1950,
     });
+
     const targets = await frozenTargets(gameId, userId);
 
     expectSharedTargets(targets);

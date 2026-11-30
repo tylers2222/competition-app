@@ -57,8 +57,16 @@ begin;
 -- 1. Version 2's settings and streak steps: the same as version 1
 -- ---------------------------------------------------------------------------
 
-insert into public.scoring_settings (scoring_version, data_deadline_hours, night_starts_at_hour)
-select 2, s.data_deadline_hours, s.night_starts_at_hour
+-- Every column of version 1's row, including the challenge, data request and
+-- pot settings 20261130130000_home_slice2.sql added without a default.
+insert into public.scoring_settings (
+  scoring_version, data_deadline_hours, night_starts_at_hour,
+  challenge_asking_hours, challenge_proof_hours, challenge_voting_hours,
+  data_request_hours, pot_window
+)
+select 2, s.data_deadline_hours, s.night_starts_at_hour,
+       s.challenge_asking_hours, s.challenge_proof_hours, s.challenge_voting_hours,
+       s.data_request_hours, s.pot_window
 from public.scoring_settings s
 where s.scoring_version = 1
 on conflict (scoring_version) do nothing;
