@@ -20,7 +20,7 @@ import { color, radius, space, text } from '@/theme/tokens';
  * has no data, and after it the app still reads none (S7-8).
  */
 const ROWS: { label: string; counts: string; icon: SFSymbol; tint: string }[] = [
-  { label: 'Sleep', counts: 'Time asleep', icon: 'bed.double.fill', tint: color.sleep },
+  { label: 'Sleep', counts: 'Time spent asleep', icon: 'bed.double.fill', tint: color.sleep },
   { label: 'Steps', counts: 'Daily steps', icon: 'figure.walk', tint: color.steps },
   { label: 'Workout', counts: 'Gym and runs', icon: 'dumbbell.fill', tint: color.workout },
   { label: 'Food', counts: 'From your food app', icon: 'fork.knife', tint: color.food },
