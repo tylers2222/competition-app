@@ -81,7 +81,7 @@ export default function SignIn() {
           <Text style={styles.headline} accessibilityRole="header">
             Get better.{'\n'}Beat your crew.
           </Text>
-          <Text style={styles.strap}>Sleep, training, food. One board.</Text>
+          <Text style={styles.strap}>Sleep, training, food. One board. CI proof 1.</Text>
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
 
