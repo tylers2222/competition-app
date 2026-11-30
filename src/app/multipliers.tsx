@@ -4,15 +4,14 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 
 import { Card, Footnote, SectionLabel } from '@/components/Card';
 import { BackHeader, Title } from '@/components/Header';
-import { ItemRow } from '@/components/ItemRow';
+import { type Boost, ItemRow } from '@/components/ItemRow';
 import { Screen } from '@/components/Screen';
 import { ValueRow } from '@/components/ValueRow';
 import * as backend from '@/lib/backend';
 import { localDateOf, multiplierRowSubtitle, multiplierText, stepLabel } from '@/lib/copy';
 import { saveFailureMessage } from '@/lib/errors';
-import { deviceTimeZone } from '@/lib/health-sync';
 import { useLoad } from '@/lib/load';
-import { dayWordOf, itemOf } from '@/lib/scoring';
+import { type MultiplierRow, dayWordOf, itemOf } from '@/lib/scoring';
 import { color, space } from '@/theme/tokens';
 
 /**
@@ -38,7 +37,8 @@ export default function Multipliers() {
 
   const { data, failure, loading, refreshing, refresh } = useLoad(gameId ? load : null, true);
 
-  const today = localDateOf(new Date(), deviceTimeZone());
+  // The caller's pinned zone for this game, as every screen reads it.
+  const today = data ? localDateOf(new Date(), data.config.time_zone) : '';
 
   return (
     <Screen>
@@ -84,8 +84,11 @@ export default function Multipliers() {
                       item={row.item}
                       title={itemOf(data.config, row.item)?.name ?? row.item}
                       subtitle={multiplierRowSubtitle(row, dayWordOf(data.config, row.item))}
-                      // M-2: the ended streak keeps a chip, grey, at ×1.
-                      boost={{ multiplier: row.multiplier, applied: row.state === 'live' }}
+                      // J5.3: a live streak and one that today has not kept
+                      // yet both draw their multiplier in white, the ended
+                      // one draws ×1 in grey, and a streak below the first
+                      // step has no multiplier to draw at all.
+                      boost={chipForStreak(row)}
                       onPress={() =>
                         gameId &&
                         router.push(
@@ -106,6 +109,17 @@ export default function Multipliers() {
       </ScrollView>
     </Screen>
   );
+}
+
+/**
+ * The chip on a row of "Yours now" (J5.3). An ended streak is the only one
+ * drawn grey, and the only one that shows ×1: a streak of one day carries
+ * no multiplier yet, and a white "×1" would say it does.
+ */
+function chipForStreak(row: MultiplierRow): Boost | null {
+  if (row.state === 'ended') return { multiplier: row.multiplier, applied: false };
+
+  return row.multiplier > 1 ? { multiplier: row.multiplier, applied: true } : null;
 }
 
 const styles = StyleSheet.create({

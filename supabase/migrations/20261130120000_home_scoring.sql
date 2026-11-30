@@ -9,9 +9,11 @@
 --
 -- Every number that is a sample lives in a row, never in a function body:
 -- the multiplier steps, the data deadline, each item's max points, miss
--- penalty, baseline bonus, rounding grid and targets, and the rubric. They
--- are pinned per game by games.scoring_version, so a new sample never moves
--- a score that has already been given (data-model.md step 4, "No drift").
+-- penalty, baseline bonus, rounding grid and targets, the rubric, the hour
+-- one night is cut from the next and the workouts that count as a gym day.
+-- They are pinned per game by games.scoring_version, so a new sample never
+-- moves a score that has already been given (data-model.md step 4, "No
+-- drift").
 -- SC-11 is the check: change a row, and the results change with no new code.
 --
 -- Apply after 20261129120000_first_run.sql with psql, or with
@@ -38,10 +40,15 @@ begin;
 -- One row per scoring version for the rules that are not per item (DM step 4).
 -- data_deadline_hours is how many hours after a local day ends its Health data
 -- must be in. Sample: 12, so noon the next day.
+-- night_starts_at_hour is where the phone cuts one night from the next when
+-- it reads Health: a night belongs to the morning it ends on, and the window
+-- runs from this hour the day before to this hour on the day itself. Sample:
+-- 18, which is Apple's own cut in the Health app.
 create table public.scoring_settings (
   id                   uuid primary key default gen_random_uuid(),
   scoring_version      int not null unique,
   data_deadline_hours  int not null check (data_deadline_hours between 0 and 168),
+  night_starts_at_hour int not null check (night_starts_at_hour between 0 and 23),
   created_at           timestamptz not null default now(),
   updated_at           timestamptz not null default now()
 );
@@ -75,6 +82,12 @@ create table public.multiplier_steps (
 --   day_word       "4 nights in a row" for sleep, "4 days in a row" for the
 --                  rest. A reason is owner-only words, and the words differ
 --                  per item, so they are data too.
+--   shows_time     whether a row says when the thing happened ("5.2 km this
+--                  morning", "From Health, this morning") instead of
+--                  measuring itself against the target. True for the items
+--                  that happen at a moment, which is the workouts; a day's
+--                  steps or sleep accumulate and have no such moment
+--                  (frame J1.2, J2.1 and J5.5).
 create table public.scoring_items (
   id               uuid primary key default gen_random_uuid(),
   scoring_version  int not null references public.scoring_settings (scoring_version),
@@ -91,6 +104,7 @@ create table public.scoring_items (
   final_when       text not null check (final_when in ('on_data', 'day_end')),
   loggable         boolean not null,
   day_word         text not null check (day_word in ('days', 'nights')),
+  shows_time       boolean not null default false,
   sort_order       int not null,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
@@ -172,6 +186,22 @@ create table public.target_rules (
   unique (scoring_version, scoring_item_id, sex, goal)
 );
 
+-- Which Apple Health workouts feed which item (SPEC 5.1 lists them as a
+-- setting; DM open question 6 is still to confirm them). `activity_type` is
+-- the HKWorkoutActivityType raw value the phone reads off a workout, so the
+-- list of workouts that count is a row per workout and never a set in the
+-- app: a test project can add one and the next Health read picks it up.
+create table public.health_workout_types (
+  id               uuid primary key default gen_random_uuid(),
+  scoring_version  int not null references public.scoring_settings (scoring_version),
+  scoring_item_id  uuid not null references public.scoring_items (id) on delete cascade,
+  activity_type    int not null check (activity_type >= 0),
+  name             text not null check (char_length(name) between 1 and 60),
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  unique (scoring_version, scoring_item_id, activity_type)
+);
+
 
 -- ---------------------------------------------------------------------------
 -- 2. The sample settings (SPEC 5.1). Every value here is a sample.
@@ -182,8 +212,8 @@ create table public.target_rules (
 -- nothing at all. `on conflict do nothing` everywhere, so applying the file
 -- twice changes none of them.
 
-insert into public.scoring_settings (scoring_version, data_deadline_hours)
-values (1, 12)
+insert into public.scoring_settings (scoring_version, data_deadline_hours, night_starts_at_hour)
+values (1, 12, 18)
 on conflict (scoring_version) do nothing;
 
 insert into public.multiplier_steps (scoring_version, days, multiplier)
@@ -198,17 +228,33 @@ on conflict (scoring_version, days) do nothing;
 insert into public.scoring_items (
   scoring_version, key, name, bucket, measured_by, unit, rounding_step,
   max_points, miss_penalty, baseline_bonus, absent_means, final_when,
-  loggable, day_word, sort_order
+  loggable, day_word, shows_time, sort_order
 ) values
-  (1, 'sleep', 'Sleep', 'non_negotiable', 'health', 'minutes',  15, 8, 2, 1, 'no_data',      'on_data', false, 'nights', 1),
-  (1, 'walk',  'Walk',  'non_negotiable', 'health', 'steps',   100, 6, 2, 1, 'no_data',      'day_end', false, 'days',   2),
-  (1, 'gym',   'Gym',   'non_negotiable', 'health', 'minutes',   5, 8, 2, 1, 'nothing_done', 'on_data', false, 'days',   3),
-  (1, 'run',   'Run',   'non_negotiable', 'health', 'metres',  100, 8, 2, 1, 'nothing_done', 'on_data', false, 'days',   4),
-  (1, 'eat',   'Eat',   'non_negotiable', 'health', 'kcal',     50, 8, 2, 0, 'no_data',      'day_end', false, 'days',   5),
-  (1, 'rest',  'Rest',  'non_negotiable', 'person', 'minutes',   5, 4, 1, 0, 'nothing_done', 'day_end', true,  'days',   6),
-  (1, 'side_project', 'Side project', 'nice_to_have', 'person', 'minutes', 5, 8, 0, 0, 'nothing_done', 'day_end', true, 'days', 7),
-  (1, 'overtime',     'Overtime',     'nice_to_have', 'person', 'minutes', 5, 6, 0, 0, 'nothing_done', 'day_end', true, 'days', 8)
+  (1, 'sleep', 'Sleep', 'non_negotiable', 'health', 'minutes',  15, 8, 2, 1, 'no_data',      'on_data', false, 'nights', false, 1),
+  (1, 'walk',  'Walk',  'non_negotiable', 'health', 'steps',   100, 6, 2, 1, 'no_data',      'day_end', false, 'days',   false, 2),
+  (1, 'gym',   'Gym',   'non_negotiable', 'health', 'minutes',   5, 8, 2, 1, 'nothing_done', 'on_data', false, 'days',   true,  3),
+  (1, 'run',   'Run',   'non_negotiable', 'health', 'metres',  100, 8, 2, 1, 'nothing_done', 'on_data', false, 'days',   true,  4),
+  (1, 'eat',   'Eat',   'non_negotiable', 'health', 'kcal',     50, 8, 2, 0, 'no_data',      'day_end', false, 'days',   false, 5),
+  (1, 'rest',  'Rest',  'non_negotiable', 'person', 'minutes',   5, 4, 1, 0, 'nothing_done', 'day_end', true,  'days',   false, 6),
+  (1, 'side_project', 'Side project', 'nice_to_have', 'person', 'minutes', 5, 8, 0, 0, 'nothing_done', 'day_end', true, 'days', false, 7),
+  (1, 'overtime',     'Overtime',     'nice_to_have', 'person', 'minutes', 5, 6, 0, 0, 'nothing_done', 'day_end', true, 'days', false, 8)
 on conflict (scoring_version, key) do nothing;
+
+-- The gym workouts of SPEC 5.1 ("strength training, functional strength
+-- training, HIIT, cross training") and the run, as HKWorkoutActivityType raw
+-- values. Samples until Tyler confirms them (DM open question 6).
+insert into public.health_workout_types (scoring_version, scoring_item_id, activity_type, name)
+select 1, i.id, w.activity_type, w.name
+from public.scoring_items i
+join (values
+  ('gym', 50, 'Traditional strength training'),
+  ('gym', 20, 'Functional strength training'),
+  ('gym', 63, 'High intensity interval training'),
+  ('gym', 11, 'Cross training'),
+  ('run', 37, 'Running')
+) as w(key, activity_type, name) on w.key = i.key
+where i.scoring_version = 1
+on conflict (scoring_version, scoring_item_id, activity_type) do nothing;
 
 -- One rubric per nice-to-have, three levels each (SPEC 5.1).
 insert into public.rubrics (scoring_version, scoring_item_id, name)
@@ -279,10 +325,14 @@ alter table public.games
 -- the instant ends_at as the day after the game's last date, and would be
 -- given a day nobody else has.
 --
--- Nullable because the first migration's games have no dates yet, and
--- start_game() fills them in from starts_at and ends_at. The two readers
--- below fall back to the same derivation, so an unstarted game answers the
--- same as a started one.
+-- The crew's zone for this game. It is chosen at setup and start_game()
+-- reads the dates off starts_at and ends_at in it. There is no fallback to
+-- UTC: a crew in Sydney whose game is read in UTC starts a day early and a
+-- mixed crew gains a last day, and a wrong pair of dates that nothing
+-- complains about is worse than a game that has no dates yet. A game with no
+-- dates has no days, so nothing of it scores until setup has run.
+alter table public.games add column time_zone text
+  check (time_zone is null or char_length(time_zone) between 1 and 64);
 alter table public.games add column first_day date;
 alter table public.games add column last_day date;
 alter table public.games add constraint games_days_in_order
@@ -294,10 +344,21 @@ alter table public.games add constraint games_days_in_order
 -- who leaves keeps the points they earned, so the board cannot be read off
 -- crew_members. The frozen result per person (final_points, final_rank,
 -- outcome) comes with slice 2.
+--
+-- time_zone is the one this player's days of this game are counted in,
+-- pinned here when they join the game and never read from users.timezone
+-- again (SC-16, L-7). A deadline that follows a column the phone may write
+-- is a deadline a member can move: set the zone to Etc/GMT+12 after missing
+-- Tuesday, and Tuesday's data is "in time" again, the penalty goes and the
+-- streak is back; the same switch dates a task to yesterday. Pinned, a
+-- traveller's days stay where they were scored, and the phone and the
+-- server agree on which day "today" is, because the phone is sent this zone
+-- rather than reading the device's.
 create table public.game_participants (
   id          uuid primary key default gen_random_uuid(),
   game_id     uuid not null references public.games (id) on delete cascade,
   user_id     uuid not null references public.users (id) on delete cascade,
+  time_zone   text not null check (char_length(time_zone) between 1 and 64),
   joined_at   timestamptz not null default now(),
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
@@ -353,7 +414,14 @@ create table public.baselines (
 --
 -- reported_at is when the row arrived, which is what the deadline is measured
 -- against: a value that lands after the deadline is kept and never scored
--- (SPEC 5.4, "Late data").
+-- (SPEC 5.4, "Late data"). It moves only when the value does, so a phone that
+-- pushes the same total on every screen open does not keep restamping it.
+--
+-- measured_at is when the thing happened, which is a different fact and the
+-- one a screen says out loud ("5.2 km this morning", H-5, D-1, J5.5). The
+-- phone sends it for a workout, where Health has a sample end; a day's steps
+-- or sleep accumulate and have no such moment, so it is null for them and
+-- the row falls back to reported_at.
 create table public.daily_metrics (
   id               uuid primary key default gen_random_uuid(),
   user_id          uuid not null references public.users (id) on delete cascade,
@@ -361,6 +429,7 @@ create table public.daily_metrics (
   local_date       date not null,
   value            numeric(12,2) not null check (value >= 0),
   reported_at      timestamptz not null default now(),
+  measured_at      timestamptz,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
   unique (user_id, scoring_item_id, local_date)
@@ -396,6 +465,10 @@ create table public.tasks (
   -- said" is that level's fixed description, and keeping the choice here is
   -- also what Tyler reviews a real week of tasks against (T1).
   rubric_level_id  uuid references public.rubric_levels (id) on delete set null,
+  -- The phone's own name for one press of "Log it", so a press that saved
+  -- but timed out on the way back logs one task and not two: the retry
+  -- carries the same name and gets the first task's id back (L-3).
+  request_id       text check (char_length(request_id) between 1 and 64),
   logged_at        timestamptz not null default now(),
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
@@ -412,6 +485,9 @@ create table public.tasks (
     end
   )
 );
+
+create unique index tasks_request_unique
+  on public.tasks (user_id, request_id) where request_id is not null;
 
 create index tasks_day_idx on public.tasks (game_id, user_id, scoring_item_id, local_date);
 create index tasks_waiting_idx on public.tasks (game_id) where status = 'waiting';
@@ -584,6 +660,7 @@ alter table public.scoring_items      enable row level security;
 alter table public.rubrics            enable row level security;
 alter table public.rubric_levels      enable row level security;
 alter table public.target_rules       enable row level security;
+alter table public.health_workout_types enable row level security;
 alter table public.game_participants  enable row level security;
 alter table public.game_targets       enable row level security;
 alter table public.baselines          enable row level security;
@@ -606,6 +683,7 @@ alter table public.score_entries      enable row level security;
 revoke all on
   public.scoring_settings, public.multiplier_steps, public.scoring_items,
   public.rubrics, public.rubric_levels, public.target_rules,
+  public.health_workout_types,
   public.game_participants, public.game_targets, public.baselines,
   public.daily_metrics, public.tasks, public.task_proofs,
   public.scored_items, public.score_entries
@@ -624,24 +702,53 @@ revoke all on
 -- Every one of these is reached only from the functions below, which run as
 -- the owner, so none of them is granted to the app (DEF-2).
 
--- All times are timestamptz; a local day is a date in the owner's own zone.
--- An account that has not written a zone yet is read as UTC (the contract),
--- and so is one that wrote a name this server does not know: the alternative
--- is an exception from inside every date expression, which would stop the
--- day-close job for everybody else as well.
-create or replace function public.user_time_zone(p_user_id uuid)
+-- All times are timestamptz; a local day is a date in a pinned zone.
+--
+-- A name this server does not know is answered as null rather than raised
+-- on: an unknown zone inside a date expression would throw from the middle
+-- of the day-close job and stop it for everybody else as well.
+create or replace function public.known_time_zone(p_name text)
+returns text
+language sql
+stable
+set search_path = ''
+as $$
+  select n.name
+  from pg_catalog.pg_timezone_names n
+  where n.name = p_name;
+$$;
+
+-- The zone one player's days of one game are counted in, pinned on their
+-- game_participants row when they joined the game.
+--
+-- Every deadline, local day and "today" in this file reads this and never
+-- public.users.timezone, which the phone may write: a zone the player can
+-- change is a deadline the player can move (SC-16, L-7), and it is also how
+-- the phone and the server came to disagree about which day "today" is. The
+-- app is sent this zone by scoring_config() and game_board().
+create or replace function public.player_time_zone(p_game_id uuid, p_user_id uuid)
 returns text
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select coalesce(
-    (select u.timezone
-       from public.users u
-      where u.id = p_user_id
-        and exists (select 1 from pg_catalog.pg_timezone_names n where n.name = u.timezone)),
-    'UTC');
+  select p.time_zone
+  from public.game_participants p
+  where p.game_id = p_game_id and p.user_id = p_user_id;
+$$;
+
+-- The crew's own zone for a game, which the game's dates were read in. A
+-- crew member who is not a player in it has no pinned zone, so this is what
+-- a screen of theirs reads days in.
+create or replace function public.game_time_zone(p_game_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select g.time_zone from public.games g where g.id = p_game_id;
 $$;
 
 create or replace function public.local_today(p_time_zone text)
@@ -727,10 +834,14 @@ as $$
       and p.user_id = coalesce(p_user_id, auth.uid()));
 $$;
 
--- The game's own dates, the same for every player. When they were not set at
--- setup they are read off starts_at and ends_at in one zone, UTC, so that
--- every player still gets the same pair. ends_at is the instant the game
--- closes, so a game that ends at midnight ends on the day before.
+-- The game's own dates, the same for every player, as setup wrote them.
+--
+-- There is no fallback: a game whose setup has not run has no dates, and
+-- every day walk below is then empty, so nothing of it scores. Reading them
+-- off starts_at and ends_at in UTC instead would hand an all-Sydney crew a
+-- game that starts a day early and a mixed crew an extra last day, and
+-- nothing would say so (SPEC 5.5). start_game() fills them in, in the
+-- crew's own zone.
 create or replace function public.game_first_day(p_game_id uuid)
 returns date
 language sql
@@ -738,8 +849,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  select coalesce(g.first_day, (g.starts_at at time zone 'UTC')::date)
-  from public.games g where g.id = p_game_id;
+  select g.first_day from public.games g where g.id = p_game_id;
 $$;
 
 create or replace function public.game_last_day(p_game_id uuid)
@@ -749,9 +859,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  select coalesce(g.last_day,
-                  ((g.ends_at - interval '1 microsecond') at time zone 'UTC')::date)
-  from public.games g where g.id = p_game_id;
+  select g.last_day from public.games g where g.id = p_game_id;
 $$;
 
 -- The first local day this player can score in this game: the game's first
@@ -765,7 +873,7 @@ set search_path = ''
 as $$
   select greatest(
     public.game_first_day(p_game_id),
-    (p.joined_at at time zone public.user_time_zone(p_user_id))::date)
+    (p.joined_at at time zone p.time_zone)::date)
   from public.game_participants p
   where p.game_id = p_game_id and p.user_id = p_user_id;
 $$;
@@ -782,9 +890,10 @@ set search_path = ''
 as $$
   select least(
     public.game_last_day(p_game_id),
-    ((g.ends_at - interval '1 microsecond')
-       at time zone public.user_time_zone(p_user_id))::date)
-  from public.games g where g.id = p_game_id;
+    ((g.ends_at - interval '1 microsecond') at time zone p.time_zone)::date)
+  from public.games g
+  join public.game_participants p on p.game_id = g.id and p.user_id = p_user_id
+  where g.id = p_game_id;
 $$;
 
 -- Was this item on target on this day: one scored item that is on target and
@@ -878,10 +987,13 @@ as $$
       || ' ' || to_char(p_deadline at time zone p_time_zone, 'FMDay');
 $$;
 
--- "4 nights in a row, ×1.5". The word for a day comes from the item, so
--- sleep says nights (SPEC 5.6, SC-1).
-create or replace function public.in_a_row_words(
-  p_streak int, p_day_word text, p_multiplier numeric)
+-- "4 nights in a row". The word for a day comes from the item, so sleep says
+-- nights (SPEC 5.6, SC-1).
+--
+-- The multiplier is not in these words. It is the row's own value on the
+-- right of the line the frame draws ("4 nights in a row | ×1.5", J5.2 and
+-- J5.4), and a reason that carried it too printed it twice.
+create or replace function public.in_a_row_words(p_streak int, p_day_word text)
 returns text
 language sql
 immutable
@@ -889,9 +1001,7 @@ set search_path = ''
 as $$
   select p_streak || ' '
       || case when p_streak = 1 then rtrim(p_day_word, 's') else p_day_word end
-      || ' in a row, ×'
-      -- 1.25 stays 1.25; 1.50 is ×1.5 and 2.00 is ×2, as the frame draws them.
-      || rtrim(rtrim(p_multiplier::text, '0'), '.');
+      || ' in a row';
 $$;
 
 -- The words on the base row of a task that ran into the day's cap (SPEC 5.3).
@@ -968,7 +1078,7 @@ begin
     -- are final when the data arrives.
     if not v_scored.on_target then return 'so_far'; end if;
     if v_item.final_when = 'on_data' then return 'final'; end if;
-    if p_local_date < public.local_today(public.user_time_zone(p_user_id)) then
+    if p_local_date < public.local_today(public.player_time_zone(p_game_id, p_user_id)) then
       return 'final';
     end if;
     return 'so_far';
@@ -992,7 +1102,9 @@ $$;
 -- ledger, and the rubric level when there was one.
 --
 -- Its answer is null when it cannot score the input. Null is "Waiting for a
--- score", never a zero (SPEC 5.3 and 13, principle 9, A9).
+-- score", never a zero (SPEC 5.3 and 13, principle 9, A9). A day's answer
+-- also carries `safe`, which is false past the floor or the ceiling, so the
+-- engine knows not to pay a bonus on a day that earned nothing.
 --
 -- Every number it uses comes from the item row or from the input, and the
 -- input is rounded to the item's grid first, so the same input in the same
@@ -1046,7 +1158,7 @@ begin
       -- Past the safe floor or ceiling: no points and not on target, so
       -- nobody wins by under-eating or under-sleeping (DM step 3).
       return jsonb_build_object(
-        'points', 0, 'on_target', false, 'level_id', null,
+        'points', 0, 'on_target', false, 'level_id', null, 'safe', false,
         'reason', public.format_amount(v_item.unit, v_raw) || ', outside your safe range');
     end if;
 
@@ -1076,7 +1188,7 @@ begin
     end if;
 
     return jsonb_build_object('points', v_base, 'on_target', v_on_target,
-                              'reason', v_reason, 'level_id', null);
+                              'reason', v_reason, 'level_id', null, 'safe', true);
   end if;
 
   if v_kind = 'number' then
@@ -1157,8 +1269,25 @@ begin
 
   if found then
     -- A struck parent keeps nothing and takes nothing: its points are gone
-    -- and only a challenge can bring them back (DM step 4).
+    -- and only a challenge can bring them back (DM step 4). Its day still
+    -- closes at its deadline, or close_due_days() would read it as due for
+    -- ever and walk the item again on every read.
     if v_existing.struck_at is not null then
+      if p_closed_at is not null and v_existing.closed_at is null then
+        update public.scored_items set closed_at = p_closed_at
+         where id = v_existing.id;
+      end if;
+
+      return v_existing.id;
+    end if;
+
+    -- SC-14 and E-1: when a game has ended, a day that closed inside it is
+    -- never written again. The close itself still happens, because a day
+    -- whose deadline is the game end is due the moment the game ends and
+    -- its penalty belongs to the final board; what cannot happen is a
+    -- second answer for a day that already has one.
+    if v_existing.closed_at is not null
+       and public.game_state(p_game_id) = 'ended' then
       return v_existing.id;
     end if;
 
@@ -1172,7 +1301,7 @@ begin
        and v_existing.multiplier = p_multiplier
        and v_existing.no_data = p_no_data
        and v_existing.recorded_at is not distinct from p_recorded_at
-       and v_existing.closed_at is not distinct from p_closed_at then
+       and v_existing.closed_at is not distinct from coalesce(p_closed_at, v_existing.closed_at) then
       return v_existing.id;
     end if;
 
@@ -1184,7 +1313,10 @@ begin
            total_points = v_total,
            no_data = p_no_data,
            recorded_at = p_recorded_at,
-           closed_at = p_closed_at,
+           -- A closed day never reopens. The deadline is pinned with the
+           -- zone now, so a recompute can only reach the same instant, and
+           -- coalesce says so rather than trusting that it does.
+           closed_at = coalesce(p_closed_at, v_existing.closed_at),
            scored_at = now()
      where id = v_existing.id;
 
@@ -1267,14 +1399,17 @@ begin
   select s.data_deadline_hours into v_hours from public.scoring_settings s
    where s.scoring_version = v_game.scoring_version;
 
-  v_tz := public.user_time_zone(p_user_id);
+  v_tz := public.player_time_zone(p_game_id, p_user_id);
   v_deadline := public.item_deadline_at(p_scoring_item_id, p_local_date, v_tz,
                                         v_game.ends_at, v_hours);
 
   -- Data that arrives after the deadline is kept and never scored (SPEC 5.4,
   -- "Late data"; SC-7, SC-16). This one condition is what makes a closed day
   -- final: everything else about the day is frozen already.
-  select m.value, m.reported_at into v_value, v_reported_at
+  -- recorded_at is when the thing happened where the phone knows it, and
+  -- when it arrived otherwise: a screen says "5.2 km this morning" about the
+  -- run, not about the sync (H-5).
+  select m.value, coalesce(m.measured_at, m.reported_at) into v_value, v_reported_at
   from public.daily_metrics m
   where m.user_id = p_user_id
     and m.scoring_item_id = p_scoring_item_id
@@ -1337,13 +1472,16 @@ begin
   if v_multiplier > 1 and v_consistency <> 0 then
     v_entries := v_entries || jsonb_build_object(
       'factor', 'consistency', 'points', v_consistency,
-      'reason', public.in_a_row_words(v_streak, v_item.day_word, v_multiplier));
+      'reason', public.in_a_row_words(v_streak, v_item.day_word));
   end if;
 
   -- The baseline bonus is outside the multiplier, as drawn, so each line on
   -- J5.2 explains itself (SPEC 5.5, risk T1). It is earned on a miss too:
   -- a day can beat your usual and still be under your target (SC-4).
-  if v_item.baseline_bonus > 0 then
+  -- Outside the safe floor or ceiling a day earns nothing, bonus included:
+  -- fifteen hours in bed beats your usual and is still not a night that
+  -- scores (SPEC 5.3, DM step 3).
+  if v_item.baseline_bonus > 0 and coalesce((v_scored ->> 'safe')::boolean, true) then
     select b.value into v_baseline from public.baselines b
      where b.game_id = p_game_id and b.user_id = p_user_id
        and b.scoring_item_id = p_scoring_item_id;
@@ -1424,7 +1562,7 @@ begin
   select s.data_deadline_hours into v_hours from public.scoring_settings s
    where s.scoring_version = v_game.scoring_version;
 
-  v_tz := public.user_time_zone(p_user_id);
+  v_tz := public.player_time_zone(p_game_id, p_user_id);
   v_deadline := public.item_deadline_at(p_scoring_item_id, p_local_date, v_tz,
                                         v_game.ends_at, v_hours);
   v_remaining := v_item.max_points;
@@ -1501,7 +1639,7 @@ begin
     if v_multiplier > 1 and v_consistency <> 0 then
       v_entries := v_entries || jsonb_build_object(
         'factor', 'consistency', 'points', v_consistency,
-        'reason', public.in_a_row_words(v_streak, v_item.day_word, v_multiplier));
+        'reason', public.in_a_row_words(v_streak, v_item.day_word));
     end if;
 
     perform public.write_scored_item(
@@ -1552,7 +1690,10 @@ $$;
 -- a day: each day is closed exactly when its own deadline has passed.
 --
 -- It stays inside the game: never before the player's first day, never past
--- the game's last day, and never into another game (SPEC 13).
+-- the game's last day, and never into another game (SPEC 13). After the game
+-- has ended it can still close a day whose deadline was the game end, and
+-- write_scored_item() refuses to answer twice for a day that already closed,
+-- which is what makes SC-14 hold on every path that reaches here.
 create or replace function public.rescore_from(
   p_game_id uuid, p_user_id uuid, p_scoring_item_id uuid, p_from_date date)
 returns void
@@ -1575,7 +1716,12 @@ begin
   where g.id = p_game_id and g.voided_at is null;
   if not found then return; end if;
 
-  v_tz := public.user_time_zone(p_user_id);
+  -- No pinned zone means this person does not play this game, and no first
+  -- day means the game's setup has not written its dates: either way there
+  -- is no day of theirs to score.
+  v_tz := public.player_time_zone(p_game_id, p_user_id);
+  if v_tz is null then return; end if;
+
   v_first := public.player_first_day(p_game_id, p_user_id);
   if v_first is null then return; end if;
 
@@ -1637,7 +1783,7 @@ begin
       select g.id as game_id, g.ends_at, g.scoring_version,
              st.data_deadline_hours as hours,
              p.user_id,
-             public.user_time_zone(p.user_id) as tz,
+             p.time_zone as tz,
              public.player_first_day(g.id, p.user_id) as first_day,
              public.player_last_day(g.id, p.user_id) as last_day
       from public.games g
@@ -1749,7 +1895,7 @@ $$;
 -- their profile (DM step 3). The owner script with the service key runs it,
 -- and running it again adds whoever joined since and leaves every frozen
 -- target alone.
-create or replace function public.start_game(p_game_id uuid)
+create or replace function public.start_game(p_game_id uuid, p_time_zone text default null)
 returns jsonb
 language plpgsql
 volatile
@@ -1758,6 +1904,7 @@ set search_path = ''
 as $$
 declare
   v_game public.games;
+  v_zone text;
   v_players int := 0;
   v_targets int := 0;
 begin
@@ -1767,20 +1914,43 @@ begin
     return jsonb_build_object('status', 'not_found');
   end if;
 
-  -- The game's dates, once, so every player reads the same first and last
-  -- day whatever zone they are in.
+  -- The crew's zone for this game: the one setup chose, or the one already
+  -- on the game. Without one there are no dates, and a game with no dates
+  -- scores nothing, which is the answer the setup script is owed instead of
+  -- a quiet UTC reading that moves a Sydney crew's whole game by a day.
+  v_zone := coalesce(public.known_time_zone(v_game.time_zone),
+                     public.known_time_zone(p_time_zone));
+
+  if v_zone is null then
+    return jsonb_build_object('status', 'no_time_zone');
+  end if;
+
+  -- The game's dates, once, in that zone, so every player reads the same
+  -- first and last day whatever zone they are in. ends_at is the instant
+  -- the game closes, so a game that ends at midnight ends on the day before.
   update public.games
-     set first_day = coalesce(first_day, (starts_at at time zone 'UTC')::date),
+     set time_zone = v_zone,
+         first_day = coalesce(first_day, (starts_at at time zone v_zone)::date),
          last_day = coalesce(last_day,
-                             ((ends_at - interval '1 microsecond') at time zone 'UTC')::date)
-   where id = v_game.id and (first_day is null or last_day is null);
+                             ((ends_at - interval '1 microsecond')
+                                at time zone v_zone)::date)
+   where id = v_game.id
+     and (time_zone is distinct from v_zone or first_day is null or last_day is null);
 
   -- A member who joined the crew after the game started plays from their own
   -- join day (J1.1), which is what joined_at here records.
+  --
+  -- Their zone is pinned here, from the one their phone saved at sign-in,
+  -- and falls back to the crew's when the account has none or names a zone
+  -- this server does not know. After this it is this game's answer for them
+  -- whatever they later write to users.timezone (SC-16, L-7).
   with added as (
-    insert into public.game_participants (game_id, user_id, joined_at)
-    select v_game.id, m.user_id, greatest(v_game.starts_at, m.joined_at)
+    insert into public.game_participants (game_id, user_id, time_zone, joined_at)
+    select v_game.id, m.user_id,
+           coalesce(public.known_time_zone(u.timezone), v_zone),
+           greatest(v_game.starts_at, m.joined_at)
     from public.crew_members m
+    join public.users u on u.id = m.user_id
     where m.crew_id = v_game.crew_id and m.left_at is null
     on conflict (game_id, user_id) do nothing
     returning 1
@@ -1866,6 +2036,13 @@ begin
     return jsonb_build_object('status', 'not_found');
   end if;
 
+  -- SC-14: a baseline written after the end would move a final board, so
+  -- "your usual" is set while the game runs and not after it (E-1). An
+  -- upcoming game is fine: that is when setup writes it.
+  if public.game_state(p_game_id) = 'ended' then
+    return jsonb_build_object('status', 'game_ended');
+  end if;
+
   select i.* into v_item from public.scoring_items i
    where i.scoring_version = v_game.scoring_version and i.key = p_item;
   if not found or p_value is null or p_value < 0 or p_value > 1000000000
@@ -1908,7 +2085,8 @@ set search_path = ''
 as $$
 declare
   v_uid uuid := public.require_auth_uid();
-  v_tz text := public.user_time_zone(v_uid);
+  -- Per game, not per account: each game pins its own zone for this player.
+  v_tz text;
   v_row jsonb;
   v_item public.scoring_items;
   v_date date;
@@ -1916,6 +2094,7 @@ declare
   v_game record;
   v_scored int := 0;
   v_ignored int := 0;
+  v_measured_at timestamptz;
   v_hit boolean;
   v_stored boolean;
   v_in_time boolean;
@@ -1931,6 +2110,7 @@ begin
     begin
       v_date := (v_row ->> 'local_date')::date;
       v_value := (v_row ->> 'value')::numeric;
+      v_measured_at := (v_row ->> 'at')::timestamptz;
     exception when others then
       return jsonb_build_object('status', 'invalid_input');
     end;
@@ -1954,6 +2134,9 @@ begin
   for v_row in select e from jsonb_array_elements(p_rows) e loop
     v_date := (v_row ->> 'local_date')::date;
     v_value := (v_row ->> 'value')::numeric;
+    -- When the thing happened, which the phone sends for a workout and
+    -- leaves out for a day that accumulates.
+    v_measured_at := (v_row ->> 'at')::timestamptz;
     v_hit := false;
     v_stored := false;
 
@@ -1962,7 +2145,8 @@ begin
     -- versions holds the same value against each version's item. With the one
     -- version this build has, that is one row.
     for v_game in
-      select g.id, g.ends_at, g.scoring_version, st.data_deadline_hours as hours
+      select g.id, g.ends_at, g.scoring_version, st.data_deadline_hours as hours,
+             p.time_zone as tz
       from public.games g
       join public.game_participants p on p.game_id = g.id and p.user_id = v_uid
       join public.scoring_settings st on st.scoring_version = g.scoring_version
@@ -1971,6 +2155,8 @@ begin
         and v_date between public.player_first_day(g.id, v_uid)
                        and public.player_last_day(g.id, v_uid)
     loop
+      v_tz := v_game.tz;
+
       select i.* into v_item
       from public.scoring_items i
       where i.key = (v_row ->> 'item')
@@ -1991,11 +2177,20 @@ begin
       -- was in on time: the day is closed on what was there then, and
       -- overwriting it would turn a scored day into a day with no data
       -- (SPEC 5.4, "Late data"; SC-7, SC-13, SC-16).
-      insert into public.daily_metrics (user_id, scoring_item_id, local_date, value, reported_at)
-      values (v_uid, v_item.id, v_date, v_value, now())
+      --
+      -- reported_at moves only when the value does. Home and Your day push
+      -- Health on every open, and restamping an unchanged total made a 7 am
+      -- run read "just now" all day and shuffled Home's "Latest" (H-5, D-1).
+      insert into public.daily_metrics as m (user_id, scoring_item_id, local_date,
+                                             value, reported_at, measured_at)
+      values (v_uid, v_item.id, v_date, v_value, now(), v_measured_at)
       on conflict (user_id, scoring_item_id, local_date) do update
-        set value = excluded.value, reported_at = excluded.reported_at
-        where v_in_time;
+        set value = excluded.value,
+            reported_at = excluded.reported_at,
+            measured_at = excluded.measured_at
+        where v_in_time
+          and (m.value is distinct from excluded.value
+               or m.measured_at is distinct from excluded.measured_at);
       v_stored := true;
 
       if v_in_time then
@@ -2020,8 +2215,9 @@ begin
         return jsonb_build_object('status', 'invalid_input');
       end if;
 
-      insert into public.daily_metrics (user_id, scoring_item_id, local_date, value, reported_at)
-      values (v_uid, v_item.id, v_date, v_value, now())
+      insert into public.daily_metrics (user_id, scoring_item_id, local_date,
+                                        value, reported_at, measured_at)
+      values (v_uid, v_item.id, v_date, v_value, now(), v_measured_at)
       on conflict (user_id, scoring_item_id, local_date) do nothing;
     end if;
 
@@ -2033,14 +2229,16 @@ end;
 $$;
 
 -- The one thing the phone cannot count (J1.4). The caller's own task, for the
--- caller's own local today, in the game it resolves here: there is no day and
--- no account in the argument list, so a task cannot be backdated (L-7) or
--- written for anybody else (B-9).
+-- caller's own local today, in the game the screen was opened from: there is
+-- no day and no account in the argument list, so a task cannot be backdated
+-- (L-7) or written for anybody else (B-9). p_game_id only narrows the games
+-- the caller already plays, so it cannot reach one of somebody else's.
 create or replace function public.log_task(
   p_item text, p_kind text, p_description text default null,
   p_target numeric default null, p_actual numeric default null,
   p_unit text default null, p_minutes int default null,
-  p_proof jsonb default null)
+  p_proof jsonb default null, p_game_id uuid default null,
+  p_request_id text default null)
 returns jsonb
 language plpgsql
 volatile
@@ -2049,7 +2247,8 @@ set search_path = ''
 as $$
 declare
   v_uid uuid := public.require_auth_uid();
-  v_tz text := public.user_time_zone(v_uid);
+  -- Read once the game is known, because the zone is pinned per game.
+  v_tz text;
   v_item public.scoring_items;
   v_game public.games;
   v_date date;
@@ -2058,26 +2257,46 @@ declare
   v_kind text;
   v_minutes_today int;
 begin
-  -- The game is resolved here and never passed in: the caller's running game
-  -- in the crew they joined last (the contract, J1.1 H-9). It comes first
-  -- because the item's settings are the ones this game is pinned to.
+  -- One press of "Log it", once. A press that saved and then timed out on
+  -- the way back is retried by the phone with the same request id, and the
+  -- answer is the task it already wrote rather than a second one (L-3).
+  if p_request_id is not null then
+    select k.id into v_task_id
+    from public.tasks k
+    where k.user_id = v_uid and k.request_id = p_request_id;
+
+    if found then
+      return jsonb_build_object('status', 'ok', 'task_id', v_task_id);
+    end if;
+  end if;
+
+  -- The game the screen was opened from, and the caller's running game in
+  -- the crew they joined last when the screen did not say (J1.1 H-9). The
+  -- game comes first because the item's settings are the ones it is pinned
+  -- to; a task logged from an older crew's Home belongs to that crew's game
+  -- and not to whichever one the caller joined last (H-2).
   select g.* into v_game
   from public.games g
   join public.game_participants p on p.game_id = g.id and p.user_id = v_uid
   join public.crew_members m on m.crew_id = g.crew_id and m.user_id = v_uid and m.left_at is null
   where g.voided_at is null
     and now() >= g.starts_at and now() < g.ends_at
+    and (p_game_id is null or g.id = p_game_id)
   order by m.joined_at desc
   limit 1;
 
   if not found then
     -- Apart on purpose: "you are in no game of this crew" and "your game is
     -- not running" are different answers for the screen.
-    if exists (select 1 from public.game_participants p where p.user_id = v_uid) then
+    if exists (select 1 from public.game_participants p
+                where p.user_id = v_uid
+                  and (p_game_id is null or p.game_id = p_game_id)) then
       return jsonb_build_object('status', 'game_not_running');
     end if;
     return jsonb_build_object('status', 'not_in_game');
   end if;
+
+  v_tz := public.player_time_zone(v_game.id, v_uid);
 
   select i.* into v_item
   from public.scoring_items i
@@ -2143,13 +2362,15 @@ begin
   end loop;
 
   insert into public.tasks (game_id, user_id, scoring_item_id, local_date, kind,
-                            description, target_value, actual_value, unit, minutes)
+                            description, target_value, actual_value, unit, minutes,
+                            request_id)
   values (v_game.id, v_uid, v_item.id, v_date, p_kind,
           case when p_kind = 'described' then btrim(p_description) end,
           case when p_kind = 'number' then p_target end,
           case when p_kind = 'number' then p_actual end,
           case when p_kind = 'number' then btrim(p_unit) end,
-          case when p_kind = 'minutes' then p_minutes end)
+          case when p_kind = 'minutes' then p_minutes end,
+          nullif(btrim(coalesce(p_request_id, '')), ''))
   returning id into v_task_id;
 
   insert into public.task_proofs (task_id, user_id, kind, path, url)
@@ -2213,6 +2434,10 @@ begin
 
   return jsonb_build_object(
     'scoring_version', v_game.scoring_version,
+    -- The caller's pinned zone for this game. Every screen reads its own
+    -- "today" from this and never from the device's, so the phone and the
+    -- server never disagree about which day a value belongs to (SC-16).
+    'time_zone', public.player_time_zone(p_game_id, v_uid),
     'data_deadline_hours', (select s.data_deadline_hours from public.scoring_settings s
                              where s.scoring_version = v_game.scoring_version),
     'steps', (select coalesce(jsonb_agg(jsonb_build_object(
@@ -2226,6 +2451,7 @@ begin
                        'miss_penalty', i.miss_penalty, 'baseline_bonus', i.baseline_bonus,
                        'absent_means', i.absent_means, 'final_when', i.final_when,
                        'loggable', i.loggable, 'day_word', i.day_word,
+                       'shows_time', i.shows_time,
                        'sort_order', i.sort_order) order by i.sort_order), '[]'::jsonb)
                 from public.scoring_items i
                 where i.scoring_version = v_game.scoring_version),
@@ -2251,7 +2477,9 @@ declare
   v_uid uuid := public.require_auth_uid();
   v_crew public.crews;
   v_game public.games;
-  v_tz text := public.user_time_zone(v_uid);
+  -- A crew member who is not a player in this game has no pinned zone of
+  -- their own, so they read its days in the crew's zone.
+  v_tz text;
   v_first_day date;
   v_last_day date;
   v_through date;
@@ -2274,6 +2502,9 @@ begin
                  else 2 end),
            abs(extract(epoch from (now() - g.starts_at)))
   limit 1;
+
+  v_tz := coalesce(public.player_time_zone(v_game.id, v_uid),
+                   public.game_time_zone(v_game.id));
 
   if v_game.id is null then
     -- No game yet: the crew's faces with nothing scored, so Home can still
@@ -2328,7 +2559,7 @@ begin
                                where s.game_id = v_game.id and s.user_id = pl.user_id
                                  and s.struck_at is null and e.superseded_at is null
                                  and s.local_date = public.local_today(
-                                       public.user_time_zone(pl.user_id))), 0)::int,
+                                       public.player_time_zone(v_game.id, pl.user_id))), 0)::int,
            'by_day', (select coalesce(jsonb_agg(jsonb_build_object(
                                'local_date', d::date,
                                'running_total', coalesce((
@@ -2362,7 +2593,22 @@ begin
     'game', jsonb_build_object(
       'id', v_game.id, 'starts_at', v_game.starts_at, 'ends_at', v_game.ends_at,
       'first_day', v_first_day, 'last_day', v_last_day,
-      'state', public.game_state(v_game.id)),
+      'time_zone', v_tz,
+      'state', public.game_state(v_game.id),
+      -- What the phone needs to read Health for this game. Which workouts
+      -- count and where one night is cut from the next are settings, not
+      -- something the app decides (SPEC 5.1, SC-12).
+      'health', jsonb_build_object(
+        'night_starts_at_hour', (select st.night_starts_at_hour
+                                   from public.scoring_settings st
+                                  where st.scoring_version = v_game.scoring_version),
+        'workout_types', (
+          select coalesce(jsonb_object_agg(x.key, x.types), '{}'::jsonb)
+          from (select i.key, jsonb_agg(w.activity_type order by w.activity_type) as types
+                  from public.health_workout_types w
+                  join public.scoring_items i on i.id = w.scoring_item_id
+                 where w.scoring_version = v_game.scoring_version
+                 group by i.key) x))),
     'me', v_uid,
     'players', v_players);
 end;
@@ -2381,7 +2627,7 @@ as $$
 declare
   v_uid uuid := public.require_auth_uid();
   v_game public.games;
-  v_tz text := public.user_time_zone(v_uid);
+  v_tz text := public.player_time_zone(p_game_id, v_uid);
   v_hours int;
   v_last_day date;
   v_date date;
@@ -2430,7 +2676,7 @@ begin
                                and m.value is null,
                'deadline_at', public.item_deadline_at(i.id, v_date, v_tz,
                                                       v_game.ends_at, v_hours),
-               'at', m.reported_at)
+               'at', coalesce(m.measured_at, m.reported_at))
              order by i.sort_order), '[]'::jsonb)
         from public.scoring_items i
         left join public.game_targets t
@@ -2485,7 +2731,7 @@ declare
   v_game public.games;
   v_item public.scoring_items;
   v_target public.game_targets;
-  v_tz text := public.user_time_zone(v_uid);
+  v_tz text := public.player_time_zone(p_game_id, v_uid);
   v_hours int;
   v_first date;
   v_last date;
@@ -2602,7 +2848,7 @@ as $$
 declare
   v_uid uuid := public.require_auth_uid();
   v_game public.games;
-  v_tz text := public.user_time_zone(v_uid);
+  v_tz text := public.player_time_zone(p_game_id, v_uid);
   v_hours int;
   v_first date;
   v_today date;
@@ -2684,7 +2930,12 @@ begin
                          and m.local_date = v_today),
       'target', (select t.target from public.game_targets t
                   where t.game_id = p_game_id and t.user_id = v_uid
-                    and t.scoring_item_id = v_item.id));
+                    and t.scoring_item_id = v_item.id),
+      -- Eat is a band, and "Stay inside 2,200 today." without the top of it
+      -- is not the target (J5.3, M-2).
+      'target_max', (select t.target_max from public.game_targets t
+                      where t.game_id = p_game_id and t.user_id = v_uid
+                        and t.scoring_item_id = v_item.id));
   end loop;
 
   return jsonb_build_object(
@@ -2805,7 +3056,7 @@ begin
 
   perform public.close_due_days(p_game_id);
 
-  v_subject_tz := public.user_time_zone(p_user_id);
+  v_subject_tz := public.player_time_zone(p_game_id, p_user_id);
   v_first := public.player_first_day(p_game_id, p_user_id);
   v_through := least(public.local_today(v_subject_tz),
                      public.player_last_day(p_game_id, p_user_id));
@@ -2986,7 +3237,7 @@ grant execute on function public.storage_owner_id(text)    to authenticated;
 -- else in this schema (B-9).
 grant execute on function public.submit_daily_totals(jsonb)                   to authenticated;
 grant execute on function public.log_task(text, text, text, numeric, numeric,
-                                          text, int, jsonb)                   to authenticated;
+                                          text, int, jsonb, uuid, text)       to authenticated;
 
 -- What the app reads. Every screen of slice 1 is one of these (B-8).
 grant execute on function public.scoring_config(uuid)          to authenticated;
@@ -3000,7 +3251,7 @@ grant execute on function public.member_game(uuid, uuid)       to authenticated;
 -- The owner script and the timed job, with the service key. The app is never
 -- granted these: a game's players and their frozen targets, a strike and the
 -- day close are the server's writes (B-9).
-grant execute on function public.start_game(uuid)              to service_role;
+grant execute on function public.start_game(uuid, text)        to service_role;
 grant execute on function public.set_baseline(uuid, uuid, text, numeric, int)
   to service_role;
 grant execute on function public.close_due_days(uuid)          to service_role;
@@ -3015,7 +3266,7 @@ grant execute on function public.storage_owner_id(text)       to service_role;
 -- Everything else in this schema stays the owner's: the scorer, the engine,
 -- the helpers and the trigger functions are reached only from inside the
 -- functions above, which run as the owner. score_input granted to the app
--- would have scored anything against anybody's item, and user_time_zone
+-- would have scored anything against anybody's item, and player_time_zone
 -- granted to the app would have told any account where another one lives.
 
 

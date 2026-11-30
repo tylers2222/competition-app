@@ -12,10 +12,10 @@ import * as backend from '@/lib/backend';
 import { latestLine, localDateOf, pointsText, standingLine } from '@/lib/copy';
 import { saveFailureMessage } from '@/lib/errors';
 import { useFirstRun } from '@/lib/first-run-state';
-import { deviceTimeZone, pushHealth } from '@/lib/health-sync';
+import { pushHealth } from '@/lib/health-sync';
 import { useLoad } from '@/lib/load';
 import type { BoardPlayer, GameBoard } from '@/lib/scoring';
-import { color, space, text } from '@/theme/tokens';
+import { MIN_TAP, color, space, text } from '@/theme/tokens';
 
 /**
  * J1.1, Home: the crew's race on one screen. No tabs; everything else opens
@@ -40,7 +40,7 @@ export default function Home() {
 
     // H-8: opening the app and bringing it to the front send the phone's
     // Health days first, so the board below is read after they are scored.
-    if (await pushHealth(board.game)) board = await backend.gameBoard(key);
+    if ((await pushHealth(board.game)) === 'scored') board = await backend.gameBoard(key);
 
     const urls = await backend.signedPhotoUrls(
       board.players.map(player => player.photo_path).filter((path): path is string => Boolean(path)),
@@ -53,7 +53,10 @@ export default function Home() {
 
   const board = data?.board ?? null;
   const game = board?.game ?? null;
-  const today = localDateOf(new Date(), deviceTimeZone());
+  // The game's own zone for this player, never the device's: the server
+  // scores days in it, so "today" has to be read in it too (SC-16).
+  const zone = game?.time_zone;
+  const today = localDateOf(new Date(), zone);
 
   const openDay = useCallback(() => {
     if (key) router.push(`/your-day?crewId=${encodeURIComponent(key)}`);
@@ -64,7 +67,9 @@ export default function Home() {
       footer={
         <PrimaryButton
           label="Log a task"
-          disabled={!game}
+          // L-5: a task counts for a day of a running game, so before the
+          // start and after the end there is nothing to log.
+          disabled={game?.state !== 'running'}
           // H-7: Log opens with no item chosen.
           onPress={() => game && router.push(`/log?gameId=${encodeURIComponent(game.id)}`)}
         />
@@ -114,7 +119,7 @@ export default function Home() {
                   firstName={player.first_name}
                   photoUrl={player.photo_path ? data?.urls[player.photo_path] : null}
                   name={player.user_id === board.me ? 'You' : player.first_name ?? 'Them'}
-                  subtitle={latestLine(player.latest, new Date(), deviceTimeZone())}
+                  subtitle={latestLine(player.latest, new Date(), zone)}
                   points={player.latest ? pointsText(player.latest.points) : null}
                   // H-6: your row opens Your day, anyone else's their game.
                   onPress={() =>
@@ -199,8 +204,9 @@ const styles = StyleSheet.create({
   standing: {
     color: color.label2,
     fontSize: text.body,
-    paddingVertical: space.x1,
-    // Keeps the tap target at the frame's line height without a box round it.
-    minHeight: 28,
+    // X-10: the line opens Your day, so it is a control and gets the full
+    // 44 pt, which the padding reaches without a box round it.
+    paddingVertical: space.x3,
+    minHeight: MIN_TAP,
   },
 });

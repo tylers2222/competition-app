@@ -600,7 +600,14 @@ export async function submitDailyTotals(rows: DailyTotal[]): Promise<SubmitTotal
   return callScoring('submit_daily_totals', { p_rows: rows });
 }
 
-/** J1.4's "Log it". The game and the day are resolved server side. */
+/**
+ * J1.4's "Log it". The day is resolved server side (L-7: nothing backdates
+ * a task) and the game is the one the screen was opened from, so a task
+ * logged from an older crew's Home lands in that crew's game (H-2).
+ *
+ * `requestId` names one press, so a press that saved and then timed out is
+ * retried without logging the task twice (L-3).
+ */
 export async function logTask(input: LogTaskInput): Promise<LogTaskResult> {
   return callScoring('log_task', {
     p_item: input.item,
@@ -611,6 +618,8 @@ export async function logTask(input: LogTaskInput): Promise<LogTaskResult> {
     p_unit: input.unit,
     p_minutes: input.minutes,
     p_proof: input.proof,
+    p_game_id: input.gameId,
+    p_request_id: input.requestId,
   });
 }
 

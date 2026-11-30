@@ -17,7 +17,7 @@ import {
   sql,
 } from './helpers/stack';
 
-/** The fourteen tables the scoring migration adds. */
+/** The fifteen tables the scoring migration adds. */
 const SCORING_TABLES = [
   'scoring_settings',
   'multiplier_steps',
@@ -25,6 +25,7 @@ const SCORING_TABLES = [
   'rubrics',
   'rubric_levels',
   'target_rules',
+  'health_workout_types',
   'game_participants',
   'game_targets',
   'baselines',
@@ -298,6 +299,7 @@ describe('B-9: a member cannot write points', () => {
       me!.client.from('game_participants').insert({
         game_id: game.gameId,
         user_id: me!.userId,
+        time_zone: 'UTC',
       }),
     ];
 

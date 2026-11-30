@@ -22,7 +22,6 @@ import {
   whyLabel,
 } from '@/lib/copy';
 import { saveFailureMessage } from '@/lib/errors';
-import { deviceTimeZone } from '@/lib/health-sync';
 import { useLoad } from '@/lib/load';
 import { type ItemKey, type Target, isItemKey, itemOf, targetOf } from '@/lib/scoring';
 import { color, space } from '@/theme/tokens';
@@ -43,18 +42,20 @@ export default function ItemDetail() {
   }>();
 
   const key: ItemKey | null = item && isItemKey(item) ? item : null;
-  const localDate = date ?? localDateOf(new Date(), deviceTimeZone());
 
   const load = useCallback(async () => {
     if (!gameId || !key) throw new Error('no item');
 
-    const [config, detail] = await Promise.all([
-      backend.scoringConfig(gameId),
-      backend.myItemDetail(gameId, key, localDate),
-    ]);
+    // The zone this game pinned for the caller, which is the zone the
+    // server scores their days in, so "today" is the same day on both
+    // sides (SC-16). It comes with the settings, so the date the screen
+    // asks for is read after them when the route did not name one.
+    const config = await backend.scoringConfig(gameId);
+    const localDate = date ?? localDateOf(new Date(), config.time_zone);
+    const detail = await backend.myItemDetail(gameId, key, localDate);
 
-    return { config, detail };
-  }, [gameId, key, localDate]);
+    return { config, detail, localDate };
+  }, [date, gameId, key]);
 
   const { data, failure, loading, refreshing, refresh } = useLoad(
     gameId && key ? load : null,
@@ -64,7 +65,12 @@ export default function ItemDetail() {
   const detail = data?.detail ?? null;
   const config = data?.config ?? null;
   const scoringItem = config && key ? itemOf(config, key) : null;
-  const today = localDateOf(new Date(), deviceTimeZone());
+  const localDate = data?.localDate ?? date ?? '';
+  const today = config ? localDateOf(new Date(), config.time_zone) : '';
+  // X-15 and I-5: a day with nothing in it has no score, so it draws no
+  // "Why +0", no bold "+0" and no "Your crew sees +0". The subtitle above
+  // already says what is missing and what it will cost.
+  const scored = (detail?.entries.length ?? 0) > 0;
 
   /**
    * The detail call sends the target it scored against. `scoring_config` is
@@ -96,7 +102,7 @@ export default function ItemDetail() {
           <ActivityIndicator color={color.label2} style={styles.waiting} />
         ) : null}
 
-        {detail && key && scoringItem ? (
+        {detail && key && config && scoringItem ? (
           <>
             <Title
               title={detailTitle(scoringItem.name, detail.multiplier)}
@@ -113,7 +119,7 @@ export default function ItemDetail() {
                   isToday: localDate === today,
                 },
                 new Date(),
-                deviceTimeZone(),
+                config.time_zone,
               )}
             />
 
@@ -125,41 +131,56 @@ export default function ItemDetail() {
               current={localDate}
             />
 
-            <SectionLabel>{whyLabel(detail.total)}</SectionLabel>
-            <Card>
-              {[
-                ...detail.entries.map(entry => (
-                  <ValueRow
-                    key={entry.factor}
-                    label={
-                      entry.factor === 'baseline' && detail.baseline_value !== null && !entry.reason
-                        ? baselineReason(key, detail.baseline_value)
-                        : entry.reason
-                    }
-                    value={entryValue(entry.factor, entry.points, detail.multiplier)}
-                    // Tapping the multiplier line opens Multipliers.
-                    onPress={
-                      entry.factor === 'consistency' && gameId
-                        ? () => router.push(`/multipliers?gameId=${encodeURIComponent(gameId)}`)
-                        : undefined
-                    }
-                  />
-                )),
-                <ValueRow
-                  key="total"
-                  label={totalRowLabel(key, detail.status, localDate, today)}
-                  value={pointsText(detail.total)}
-                  strong
-                />,
-              ]}
-            </Card>
+            {scored ? (
+              <>
+                <SectionLabel>{whyLabel(detail.total)}</SectionLabel>
+                <Card>
+                  {[
+                    // A day of a nice-to-have has one set of rows per task,
+                    // so two tasks give two `base` rows and the factor
+                    // alone is not a key (I-1).
+                    ...detail.entries.map((entry, index) => (
+                      <ValueRow
+                        key={`${index}-${entry.factor}`}
+                        label={
+                          entry.factor === 'baseline' &&
+                          detail.baseline_value !== null &&
+                          !entry.reason
+                            ? baselineReason(key, detail.baseline_value)
+                            : entry.reason
+                        }
+                        value={entryValue(entry.factor, entry.points, detail.multiplier)}
+                        // Tapping the multiplier line opens Multipliers.
+                        onPress={
+                          entry.factor === 'consistency' && gameId
+                            ? () => router.push(`/multipliers?gameId=${encodeURIComponent(gameId)}`)
+                            : undefined
+                        }
+                      />
+                    )),
+                    <ValueRow
+                      key="total"
+                      label={totalRowLabel(key, detail.status, localDate, today)}
+                      value={pointsText(detail.total)}
+                      strong
+                    />,
+                  ]}
+                </Card>
+              </>
+            ) : null}
 
-            {nextStepFootnote(key, scoringItem.day_word, detail.next_step, target) ? (
+            {nextStepFootnote(key, scoringItem.day_word, detail.next_step, target, detail.multiplier) ? (
               <Footnote>
-                {nextStepFootnote(key, scoringItem.day_word, detail.next_step, target)}
+                {nextStepFootnote(
+                  key,
+                  scoringItem.day_word,
+                  detail.next_step,
+                  target,
+                  detail.multiplier,
+                )}
               </Footnote>
             ) : null}
-            <Footnote>{privacyFootnote(key, detail.total)}</Footnote>
+            <Footnote>{privacyFootnote(key, scored ? detail.total : null)}</Footnote>
           </>
         ) : null}
 

@@ -144,6 +144,8 @@ export type Database = {
           p_unit: string | null;
           p_minutes: number | null;
           p_proof: TaskProof[];
+          p_game_id: string;
+          p_request_id: string;
         };
         Returns: LogTaskResult;
       };

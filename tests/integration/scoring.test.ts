@@ -81,7 +81,10 @@ describe('the sample scorer and the multiplier', () => {
 
     // The reason says what the owner did, not what the grid rounded it to.
     expect(reasonOf(wednesday!.entries, 'base')).toBe('8 h 10 of 8 h');
-    expect(reasonOf(wednesday!.entries, 'consistency')).toBe('4 nights in a row, ×1.5');
+    // The reason is the label on the left of the line; the multiplier is the
+    // row's own value on the right, and printing it in both read "4 nights in
+    // a row, ×1.5 | ×1.5" (J5.2).
+    expect(reasonOf(wednesday!.entries, 'consistency')).toBe('4 nights in a row');
     expect(reasonOf(wednesday!.entries, 'baseline')).toBe('Above your usual 6 h 55');
   });
 
@@ -121,7 +124,7 @@ describe('the sample scorer and the multiplier', () => {
     expect(scored!.base_points).toBe(8);
     expect(scored!.total_points).toBe(10);
     expect(pointsOf(scored!.entries, 'consistency')).toBe(2);
-    expect(reasonOf(scored!.entries, 'consistency')).toBe('3 days in a row, ×1.25');
+    expect(reasonOf(scored!.entries, 'consistency')).toBe('3 days in a row');
   });
 
   it('SC-3: base 7 at ×1.25 is 8.75, which rounds up to 9', async () => {
@@ -438,6 +441,7 @@ describe('the sample scorer and the multiplier', () => {
         crew_id: ended.crewId,
         starts_at: bounds!.starts_at,
         ends_at: bounds!.ends_at,
+        time_zone: 'UTC',
         first_day: day(-3),
         last_day: day(3),
       })
@@ -637,15 +641,17 @@ describe('the sample scorer and the multiplier', () => {
     // Three players: one keeps the game's own zone, and two sit ten hours
     // either side of it. The last day is far enough off that the game end
     // cannot be the earlier of the two deadlines under test.
-    const game = await makeScoringGame({ players: 3, localHour: 20, lastDayOffset: 3 });
-    const [home, east, west] = game.players;
+    //
+    // The zones are pinned when the game starts and there is no path that
+    // moves one afterwards, so the test states them at setup.
+    const game = await makeScoringGame({
+      players: 3,
+      localHour: 20,
+      lastDayOffset: 3,
+      playerZones: [undefined, 'Etc/GMT-10', 'Etc/GMT+10'],
+    });
 
-    await sql("update public.users set timezone = 'Etc/GMT-10' where id = $1::uuid", [
-      east!.userId,
-    ]);
-    await sql("update public.users set timezone = 'Etc/GMT+10' where id = $1::uuid", [
-      west!.userId,
-    ]);
+    const [home, east, west] = game.players;
 
     const { data: eastDay } = await east!.client.rpc('my_day', {
       p_game_id: game.gameId,
@@ -719,7 +725,7 @@ describe('the sample scorer and the multiplier', () => {
 
       expect(Number(atNewStep!.multiplier)).toBe(1.75);
       expect(pointsOf(atNewStep!.entries, 'consistency')).toBe(5);
-      expect(reasonOf(atNewStep!.entries, 'consistency')).toBe('3 days in a row, ×1.75');
+      expect(reasonOf(atNewStep!.entries, 'consistency')).toBe('3 days in a row');
 
       // The deadline is a sample too. At zero hours, yesterday closed when
       // the day ended, so an item with nothing in takes its penalty.

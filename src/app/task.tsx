@@ -19,7 +19,7 @@ import {
 import { saveFailureMessage } from '@/lib/errors';
 import { useLoad } from '@/lib/load';
 import { itemOf } from '@/lib/scoring';
-import { color, space, text } from '@/theme/tokens';
+import { LINE_BODY, color, radius, space, text } from '@/theme/tokens';
 
 /**
  * J5.4, Task scored: the points and the reason, back at once.
@@ -148,12 +148,12 @@ const styles = StyleSheet.create({
   },
   saidCard: {
     backgroundColor: color.cell,
-    borderRadius: 22,
+    borderRadius: radius.cell,
     padding: space.x4,
   },
   said: {
     color: color.label,
     fontSize: text.body,
-    lineHeight: 24,
+    lineHeight: LINE_BODY,
   },
 });

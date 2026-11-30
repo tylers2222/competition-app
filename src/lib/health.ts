@@ -14,7 +14,6 @@
  */
 import {
   CategoryValueSleepAnalysis,
-  WorkoutActivityType,
   isHealthDataAvailable,
   queryCategorySamples,
   queryStatisticsCollectionForQuantity,
@@ -27,7 +26,7 @@ import type {
 } from '@kingstinct/react-native-healthkit';
 import { Platform } from 'react-native';
 
-import type { DailyTotal } from './scoring';
+import type { DailyTotal, HealthReadSettings } from './scoring';
 
 /**
  * S7-2: exactly four read types, and nothing to write. These are the four
@@ -86,18 +85,6 @@ export async function requestHealthAccess(): Promise<HealthRequest> {
 // ------------------------------------------------------- the daily totals
 
 /**
- * The gym workouts of 5.1: "strength training, functional strength training,
- * HIIT, cross training". Running is its own item and is measured in metres,
- * not minutes, so it is not in this set.
- */
-const GYM_WORKOUTS: ReadonlySet<WorkoutActivityType> = new Set([
-  WorkoutActivityType.traditionalStrengthTraining,
-  WorkoutActivityType.functionalStrengthTraining,
-  WorkoutActivityType.highIntensityIntervalTraining,
-  WorkoutActivityType.crossTraining,
-]);
-
-/**
  * Asleep, not in bed and not awake. Apple splits sleep into stages, and
  * counting `inBed` would score the time a phone spent on a nightstand.
  */
@@ -107,13 +94,6 @@ const ASLEEP: ReadonlySet<number> = new Set([
   CategoryValueSleepAnalysis.asleepDeep,
   CategoryValueSleepAnalysis.asleepREM,
 ]);
-
-/**
- * A night belongs to the morning it ends on. The window runs from 18:00 the
- * day before to 18:00 on the day itself, which is Apple's own cut in the
- * Health app, so an early night and a 3 a.m. one land on the same date.
- */
-const NIGHT_STARTS_AT = 18;
 
 /**
  * The 'YYYY-MM-DD' a moment falls on in a zone. Kept here rather than
@@ -170,18 +150,32 @@ function momentIn(localDate: string, hours: number, timeZone: string): Date {
   return new Date(naive - offsetMinutes(first, timeZone) * 60_000);
 }
 
-/** One row per day that has data. A day with none gets no row (X-15). */
+/**
+ * One row per day that has data. A day with none gets no row (X-15).
+ *
+ * `moments` is when the last thing that makes up the day happened, which the
+ * server keeps apart from when the row arrived: a screen says "5.2 km this
+ * morning" about the run and not about the sync (H-5, D-1). Only a workout
+ * has one.
+ */
 function rowsFrom(
   item: DailyTotal['item'],
   totals: ReadonlyMap<string, number>,
   days: ReadonlySet<string>,
+  moments?: ReadonlyMap<string, number>,
 ): DailyTotal[] {
   return [...totals]
-    .flatMap(([local_date, value]) =>
-      days.has(local_date) && value > 0
-        ? [{ item, local_date, value: Math.round(value) }]
-        : [],
-    )
+    .flatMap(([local_date, value]) => {
+      if (!days.has(local_date) || value <= 0) return [];
+
+      const at = moments?.get(local_date);
+
+      return [
+        at === undefined
+          ? { item, local_date, value: Math.round(value) }
+          : { item, local_date, value: Math.round(value), at: new Date(at).toISOString() },
+      ];
+    })
     .sort((a, b) => a.local_date.localeCompare(b.local_date));
 }
 
@@ -225,6 +219,7 @@ async function sleepMinutes(
   from: Date,
   to: Date,
   timeZone: string,
+  nightStartsAtHour: number,
 ): Promise<Map<string, number>> {
   const samples = await queryCategorySamples('HKCategoryTypeIdentifierSleepAnalysis', {
     filter: { date: { startDate: from, endDate: to } },
@@ -241,7 +236,7 @@ async function sleepMinutes(
     // The night that ends on the morning of date D runs to 18:00 on D, so
     // moving the end on by six hours and reading its date names that night:
     // 17:00 stays on D, 19:00 becomes the night of D+1.
-    const shifted = new Date(sample.endDate.getTime() + (24 - NIGHT_STARTS_AT) * 3_600_000);
+    const shifted = new Date(sample.endDate.getTime() + (24 - nightStartsAtHour) * 3_600_000);
     const night = localDateOf(shifted, timeZone);
     const spans = nights.get(night) ?? [];
 
@@ -280,39 +275,59 @@ function mergedMinutes(spans: { start: number; end: number }[]): number {
   return (total + openTo - openFrom) / 60_000;
 }
 
-/** Gym minutes and running metres per day, from the workouts in the window. */
+/** A day's total and when the last thing counted towards it finished. */
+type DayTotals = { values: Map<string, number>; moments: Map<string, number> };
+
+function emptyTotals(): DayTotals {
+  return { values: new Map(), moments: new Map() };
+}
+
+function add(totals: DayTotals, day: string, amount: number, endedAt: number): void {
+  totals.values.set(day, (totals.values.get(day) ?? 0) + amount);
+  totals.moments.set(day, Math.max(totals.moments.get(day) ?? 0, endedAt));
+}
+
+/**
+ * Gym minutes and running metres per day, from the workouts in the window.
+ *
+ * Which workout counts as which item is a setting, so a test project can add
+ * one and the next read picks it up (SPEC 5.1, DM open question 6). The raw
+ * `HKWorkoutActivityType` values arrive in `settings.workout_types`.
+ */
 async function workoutTotals(
   from: Date,
   to: Date,
   timeZone: string,
-): Promise<{ gym: Map<string, number>; run: Map<string, number> }> {
+  settings: HealthReadSettings,
+): Promise<{ gym: DayTotals; run: DayTotals }> {
   const workouts = await queryWorkoutSamples({
     filter: { date: { startDate: from, endDate: to } },
     limit: 0,
     ascending: true,
   });
 
-  const gym = new Map<string, number>();
-  const run = new Map<string, number>();
+  const gymTypes = new Set(settings.workout_types.gym ?? []);
+  const runTypes = new Set(settings.workout_types.run ?? []);
+  const gym = emptyTotals();
+  const run = emptyTotals();
 
   for (const workout of workouts) {
     const day = localDateOf(workout.startDate, timeZone);
+    const endedAt = workout.endDate.getTime();
 
-    if (GYM_WORKOUTS.has(workout.workoutActivityType)) {
+    if (gymTypes.has(workout.workoutActivityType)) {
       // The proxy reports duration in seconds (`HKUnit.second()`), which is
       // its `unit` string; anything else is read from the span instead.
       const seconds =
         workout.duration.unit === 's'
           ? workout.duration.quantity
-          : (workout.endDate.getTime() - workout.startDate.getTime()) / 1000;
+          : (endedAt - workout.startDate.getTime()) / 1000;
 
-      gym.set(day, (gym.get(day) ?? 0) + seconds / 60);
+      add(gym, day, seconds / 60, endedAt);
     }
 
-    if (workout.workoutActivityType === WorkoutActivityType.running) {
-      const metres = workout.totalDistance?.quantity ?? 0;
-
-      run.set(day, (run.get(day) ?? 0) + metres);
+    if (runTypes.has(workout.workoutActivityType)) {
+      add(run, day, workout.totalDistance?.quantity ?? 0, endedAt);
     }
   }
 
@@ -331,6 +346,7 @@ export async function readGameTotals(
   firstDay: string,
   lastDay: string,
   timeZone: string,
+  settings: HealthReadSettings,
   now: Date = new Date(),
 ): Promise<DailyTotal[]> {
   if (!isHealthAvailable()) return [];
@@ -355,15 +371,25 @@ export async function readGameTotals(
       dailySums('HKQuantityTypeIdentifierDietaryEnergyConsumed', 'kcal', from, to, timeZone),
     ),
     // A night that ends on the first day started the evening before it.
-    attempt(() => sleepMinutes(momentIn(firstDay, NIGHT_STARTS_AT - 24, timeZone), to, timeZone)),
-    attempt(() => workoutTotals(from, to, timeZone)),
+    attempt(() =>
+      sleepMinutes(
+        momentIn(firstDay, settings.night_starts_at_hour - 24, timeZone),
+        to,
+        timeZone,
+        settings.night_starts_at_hour,
+      ),
+    ),
+    attempt(() => workoutTotals(from, to, timeZone, settings)),
   ]);
+
+  const gym = workouts?.gym ?? emptyTotals();
+  const run = workouts?.run ?? emptyTotals();
 
   return [
     ...rowsFrom('sleep', sleep ?? new Map(), days),
     ...rowsFrom('walk', steps ?? new Map(), days),
-    ...rowsFrom('gym', workouts?.gym ?? new Map(), days),
-    ...rowsFrom('run', workouts?.run ?? new Map(), days),
+    ...rowsFrom('gym', gym.values, days, gym.moments),
+    ...rowsFrom('run', run.values, days, run.moments),
     ...rowsFrom('eat', energy ?? new Map(), days),
   ];
 }

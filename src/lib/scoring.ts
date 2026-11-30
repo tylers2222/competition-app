@@ -84,6 +84,12 @@ export type ScoringItem = {
   loggable: boolean;
   /** Plural, as `scoring_items.day_word` holds it: 'days' or 'nights'. */
   day_word: string;
+  /**
+   * Whether a row says when the thing happened ("5.2 km this morning")
+   * rather than measuring itself against the target. True for the workouts,
+   * which happen at a moment; a day's steps accumulate and have none.
+   */
+  shows_time: boolean;
   sort_order: number;
 };
 
@@ -95,6 +101,12 @@ export type Target = {
 
 export type ScoringConfig = {
   scoring_version: number;
+  /**
+   * The zone this game counts the caller's days in, pinned when they joined
+   * it. Every screen reads "today" from this, never from the device, so the
+   * phone and the server never disagree about which day a value is on.
+   */
+  time_zone: string;
   data_deadline_hours: number;
   /** Ascending by days. */
   steps: MultiplierStep[];
@@ -138,13 +150,30 @@ export function itemsInBucket(
 
 export type GameState = 'upcoming' | 'running' | 'ended';
 
+/**
+ * What the phone needs to read Apple Health for this game. Both are
+ * settings of the game's scoring version, never a set in the app (SPEC 5.1).
+ */
+export type HealthReadSettings = {
+  /**
+   * Where one night is cut from the next: a night belongs to the morning it
+   * ends on, and the window runs from this hour the day before.
+   */
+  night_starts_at_hour: number;
+  /** HKWorkoutActivityType raw values per item, for the items fed by them. */
+  workout_types: Partial<Record<ItemKey, number[]>>;
+};
+
 export type Game = {
   id: string;
   starts_at: string;
   ends_at: string;
   first_day: string;
   last_day: string;
+  /** The caller's pinned zone for this game, as `scoring_config` sends it. */
+  time_zone: string;
   state: GameState;
+  health: HealthReadSettings;
 };
 
 export type DayPoint = {
@@ -275,6 +304,8 @@ export type MultiplierRow = {
   ended_at_streak: number | null;
   today_value: number | null;
   target: number | null;
+  /** Eat's band ceiling, so a keep line names the whole band. */
+  target_max: number | null;
 };
 
 export type MyMultipliers = {
@@ -353,6 +384,12 @@ export type DailyTotal = {
   item: 'sleep' | 'walk' | 'gym' | 'run' | 'eat';
   local_date: string;
   value: number;
+  /**
+   * When it happened, for an item that happens at a moment: the end of the
+   * last workout of that day. A day that accumulates has no such moment and
+   * leaves it out, and the server then dates the row by its arrival.
+   */
+  at?: string;
 };
 
 /**
@@ -373,6 +410,13 @@ export type TaskProof =
 export const MAX_PROOF = 3;
 
 export type LogTaskInput = {
+  /** The game the screen was opened from, so a task lands in that crew's game. */
+  gameId: string;
+  /**
+   * One press of "Log it". A retry after a timeout carries the same id and
+   * gets the first task back instead of logging a second one.
+   */
+  requestId: string;
   item: ItemKey;
   kind: TaskKind;
   /** `described` only. */
@@ -390,3 +434,40 @@ export type LogTaskResult = {
   status: string;
   task_id: string | null;
 };
+
+// ------------------------------------------------- reading what was typed
+
+/**
+ * A typed amount, with a comma decimal read as a decimal. iOS shows a
+ * decimal pad whose separator follows the phone's region, so "1,5" is what a
+ * German keyboard gives for one and a half and `Number` makes NaN of it.
+ *
+ * Returns NaN for anything that is not one number, which is what keeps "Log
+ * it" grey.
+ */
+export function amountFrom(typed: string): number {
+  const cleaned = typed.trim().replace(',', '.');
+
+  return cleaned === '' || /[,\s]/.test(cleaned) ? Number.NaN : Number(cleaned);
+}
+
+/**
+ * A pasted link as a piece of proof. The frame's own example is
+ * "github.com/dan-ok/ledger/pull/41", with no scheme, and the server takes
+ * only `http://` or `https://`, so a bare host is read as https rather than
+ * refused (L-4).
+ *
+ * Null is "that is not a link", which the screen says out loud.
+ */
+export function proofLinkFrom(typed: string): TaskProof | null {
+  const trimmed = typed.trim();
+
+  if (trimmed === '' || /\s/.test(trimmed)) return null;
+
+  const url = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+
+  // A host with a dot in it and a top-level name of at least two letters.
+  if (!/^https?:\/\/[^\s/?#@]+\.[a-z]{2,}([/?#]|$)/i.test(url)) return null;
+
+  return url.length > 2048 ? null : { kind: 'link', url };
+}

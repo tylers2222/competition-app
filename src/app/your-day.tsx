@@ -26,8 +26,8 @@ import {
   pointsText,
   todayTotalLabel,
 } from '@/lib/copy';
-import { saveFailureMessage } from '@/lib/errors';
-import { deviceTimeZone, pushHealth } from '@/lib/health-sync';
+import { MESSAGES, failureKind, saveFailureMessage } from '@/lib/errors';
+import { pushHealth } from '@/lib/health-sync';
 import { useLoad } from '@/lib/load';
 import {
   type DayItem,
@@ -63,7 +63,9 @@ export default function YourDay() {
 
     await pushHealth(game);
 
-    const localDate = localDateOf(new Date(), deviceTimeZone());
+    // The game's own zone for this player, which is the zone the server
+    // scores their days in (SC-16).
+    const localDate = localDateOf(new Date(), game.time_zone);
 
     const [config, day] = await Promise.all([
       backend.scoringConfig(game.id),
@@ -87,17 +89,26 @@ export default function YourDay() {
       setFixing(row.item);
 
       try {
-        await pushHealth(game);
+        // X-17: a read or a write that did not get through says so. Without
+        // this, "Fixing" flipped back to "Fix" with no message, and "Still
+        // no food in Apple Health" could show when nothing was ever sent.
+        if ((await pushHealth(game)) === 'failed') {
+          Alert.alert(MESSAGES.healthReadFailed);
+
+          return;
+        }
 
         const again = await backend.myDay(game.id, day.local_date);
         const now = again.items.find(entry => entry.item === row.item);
 
         if (!now || now.value === null) {
           const penalty = itemOf(config, row.item)?.miss_penalty ?? 0;
-          const words = fixAlert(row.item, row.deadline_at, penalty, new Date(), deviceTimeZone());
+          const words = fixAlert(row.item, row.deadline_at, penalty, new Date(), game.time_zone);
 
           Alert.alert(words.title, words.body);
         }
+      } catch (caught) {
+        Alert.alert(saveFailureMessage(failureKind(caught)));
       } finally {
         setFixing(null);
         refresh();
@@ -148,7 +159,7 @@ function Day({
   onFix: (row: DayItem) => void;
 }) {
   const now = new Date();
-  const zone = deviceTimeZone();
+  const zone = game.time_zone;
 
   const openItem = (item: string) =>
     router.push(

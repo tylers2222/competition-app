@@ -84,6 +84,23 @@ const MEASURED_IN: Record<ItemKey, Measure> = {
   overtime: 'count',
 };
 
+/**
+ * The same value as a chart writes it. The frame's day chart puts "7:40"
+ * under a bar where a row says "7 h 40": a column of clock times reads as
+ * one column, and the unit is already in the target line above it (J1.3,
+ * J5.2). Under an hour there is nothing to put a colon between, so it stays
+ * "45 min".
+ */
+export function chartValueText(item: ItemKey, value: number): string {
+  if (MEASURED_IN[item] !== 'duration') return valueText(item, value);
+
+  const whole = Math.round(value);
+
+  if (whole < 60) return `${whole} min`;
+
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
 /** The owner's own value, in the unit the contract sends (section 5.2). */
 export function valueText(item: ItemKey, value: number): string {
   switch (MEASURED_IN[item]) {
@@ -151,6 +168,10 @@ export function ordinalText(place: number): string {
     tens >= 11 && tens <= 13 ? 'th' : ones === 1 ? 'st' : ones === 2 ? 'nd' : ones === 3 ? 'rd' : 'th';
 
   return `${place}${suffix}`;
+}
+
+function capitalised(line: string): string {
+  return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
 /** "Tyler", "Tyler and Mateo", "Tyler, Mateo and Jonas". */
@@ -338,9 +359,15 @@ function keepWords(item: ItemKey, target: Target | null): Keep {
 
   switch (item) {
     case 'sleep':
+      // Not "tonight": a night belongs to the morning it ends on, so the
+      // sleep that keeps today's streak is the one already behind them and
+      // tonight's counts for tomorrow.
       return goal
-        ? { onDay: `${goal} tonight to keep it`, onList: `${goal} tonight to keep it.` }
-        : { onDay: 'Sleep on target tonight to keep it', onList: 'Sleep on target tonight.' };
+        ? { onDay: `Last night needs ${goal}`, onList: `Last night needs ${goal}.` }
+        : {
+            onDay: 'Last night needs to be on target',
+            onList: 'Last night needs to be on target.',
+          };
     case 'walk':
       return goal
         ? { onDay: `Reach ${goal} today to keep it`, onList: `Reach ${goal} today.` }
@@ -489,9 +516,9 @@ export function chartLabel(name: string, total: number): string {
   return `${name} ${countText(total)}`;
 }
 
-/** "Ends Sun 13", the right end of the chart's axis. */
+/** "Ends Sun 13", the right end of the chart's axis, as the frame writes it. */
 export function endsLabel(lastDay: string): string {
-  return `Ends ${shortDay(lastDay)}`;
+  return `Ends ${dayAndNumber(lastDay)}`;
 }
 
 /** "Gym, 20 min ago" and, with nothing scored yet, "No points yet". */
@@ -538,8 +565,9 @@ export function ownSubtitle(
   // value first anyway, so the two can never both show.
   if (row.value !== null) {
     // A workout says when it happened rather than measuring itself against a
-    // target the frame does not draw ("5.2 km this morning").
-    if ((row.item === 'gym' || row.item === 'run') && row.at) {
+    // target the frame does not draw ("5.2 km this morning"). Which items
+    // those are is `scoring_items.shows_time`, not a pair of keys here.
+    if (item.shows_time && row.at) {
       return `${valueText(row.item, row.value)} ${whenWords(row.at, now, timeZone)}`;
     }
 
@@ -633,8 +661,11 @@ export function detailSubtitle(
     return `No data by ${deadlineWords(args.deadlineAt, now, timeZone)}.`;
   }
 
-  if (args.streak > 0 && target) {
-    return `${targetPhrase(item, target)}, ${streakLine(args.dayWord, args.streak)}.`;
+  if (args.streak > 0) {
+    // A nice-to-have has no target, so the streak is the whole line.
+    return target
+      ? `${targetPhrase(item, target)}, ${streakLine(args.dayWord, args.streak)}.`
+      : `${capitalised(streakLine(args.dayWord, args.streak))}.`;
   }
 
   if (args.value === null) return 'Nothing yet.';
@@ -692,20 +723,31 @@ export function nextStepFootnote(
   dayWordPlural: string,
   nextStep: NextStep | null,
   target: Target | null,
+  /** What the item carries today. Null is ×1, as everywhere in the contract. */
+  multiplier: number | null,
 ): string | null {
   if (!nextStep) return null;
 
   const togo = nextStep.days_to_go;
+  const makes = `${togo} more ${dayWord(dayWordPlural, togo)} on target makes it ${multiplierText(nextStep.multiplier)}.`;
 
-  return (
-    `${togo} more ${dayWord(dayWordPlural, togo)} on target makes it ${multiplierText(nextStep.multiplier)}. ` +
-    `One ${dayWord(dayWordPlural, 1)} ${missPhrase(item, target)} and it goes back to ×1.`
-  );
+  // Nothing to go back to at ×1: there is no multiplier to lose yet.
+  if (multiplier === null) return makes;
+
+  return `${makes} One ${dayWord(dayWordPlural, 1)} ${missPhrase(item, target)} and it goes back to ×1.`;
 }
 
-/** "Only you see your hours. Your crew sees +13." */
-export function privacyFootnote(item: ItemKey, total: number): string {
-  return `Only you see your ${PRIVATE_NOUN[item]}. Your crew sees ${pointsText(total)}.`;
+/**
+ * "Only you see your hours. Your crew sees +13."
+ *
+ * Null is a day with no points yet, and then the second sentence goes: a
+ * day with nothing in it has no score to show the crew, and "+0" would be
+ * the zero X-15 says never to draw.
+ */
+export function privacyFootnote(item: ItemKey, total: number | null): string {
+  const mine = `Only you see your ${PRIVATE_NOUN[item]}.`;
+
+  return total === null ? mine : `${mine} Your crew sees ${pointsText(total)}.`;
 }
 
 /** "Above your usual 6 h 55", the baseline row when the server sends no reason. */
@@ -722,7 +764,8 @@ export function stepLabel(step: MultiplierStep): string {
 
 /** M-2: the line under an item on Multipliers, for each of the three states. */
 export function multiplierRowSubtitle(row: MultiplierRow, dayWordPlural: string): string {
-  const target: Target | null = row.target === null ? null : { target: row.target, target_max: null };
+  const target: Target | null =
+    row.target === null ? null : { target: row.target, target_max: row.target_max };
 
   switch (row.state) {
     case 'live':
@@ -813,7 +856,11 @@ export function memberSubtitle(
     case 'final': {
       if (item.measured_by === 'person') return 'Logged';
 
-      return row.at ? `From Health, ${whenWords(row.at, now, timeZone)}` : 'From Health';
+      // The frame puts a time on the run and not on the night's sleep: a
+      // workout happened at a moment, a day's steps did not (J2.1, J5.5).
+      return item.shows_time && row.at
+        ? `From Health, ${whenWords(row.at, now, timeZone)}`
+        : 'From Health';
     }
 
     case 'so_far':

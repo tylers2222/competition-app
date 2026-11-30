@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { multiplierText, targetText, valueText, weekdayShort } from '@/lib/copy';
+import { chartValueText, multiplierText, targetText, valueText, weekdayShort } from '@/lib/copy';
 import type { DetailDay, ItemKey, Target } from '@/lib/scoring';
 import { color, radius, space, text } from '@/theme/tokens';
 
@@ -79,7 +79,7 @@ export function DayChart({ item, tint, days, target, current }: Props) {
                 {weekdayShort(day.local_date)}
               </Text>
               <Text style={[styles.caption, strong && styles.strong]}>
-                {day.value === null ? '—' : valueText(item, day.value)}
+                {day.value === null ? '—' : chartValueText(item, day.value)}
               </Text>
               <Text style={[styles.caption, day.multiplier > 1 && styles.strong]}>
                 {multiplierText(day.multiplier)}
@@ -172,7 +172,7 @@ const styles = StyleSheet.create({
   },
   caption: {
     color: color.label2,
-    fontSize: 12,
+    fontSize: text.caption,
   },
   strong: {
     color: color.label,

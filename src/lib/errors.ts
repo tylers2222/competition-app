@@ -38,6 +38,8 @@ export const MESSAGES = {
   unknownCode: 'No crew found for that code.',
   offline: 'No connection. Try again.',
   somethingWentWrong: 'Something went wrong. Try again.',
+  healthReadFailed: "Couldn't read Apple Health just now. Try again.",
+  notALink: "That doesn't look like a link. Paste a web address.",
   cameraOff: 'Camera is off for this app. Turn it on in Settings, or choose a photo.',
 } as const;
 

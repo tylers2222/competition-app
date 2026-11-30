@@ -17,7 +17,6 @@ import {
   pointsText,
 } from '@/lib/copy';
 import { saveFailureMessage } from '@/lib/errors';
-import { deviceTimeZone } from '@/lib/health-sync';
 import { useLoad } from '@/lib/load';
 import { type MemberDay, type ScoringConfig, firstStep, itemOf, itemsInBucket } from '@/lib/scoring';
 import { color, space, text } from '@/theme/tokens';
@@ -56,7 +55,8 @@ export default function Member() {
   );
 
   const member = data?.member ?? null;
-  const today = localDateOf(new Date(), deviceTimeZone());
+  // The caller's pinned zone for this game, as every screen reads it.
+  const today = data ? localDateOf(new Date(), data.config.time_zone) : '';
 
   return (
     <Screen>
@@ -119,7 +119,7 @@ function MemberDayCard({
   today: string;
 }) {
   const now = new Date();
-  const zone = deviceTimeZone();
+  const zone = config.time_zone;
   const stepDays = firstStep(config)?.days ?? null;
 
   const ordered = itemsInBucket(config, 'non_negotiable').flatMap(item => {

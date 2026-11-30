@@ -236,6 +236,13 @@ export type ScoringGameOptions = {
   localHour?: number;
   /** A fixed zone, when the test cares which one rather than what time it is. */
   timeZone?: string;
+  /**
+   * A zone per player, pinned when the game starts. The game's own zone is
+   * `timeZone`; a seat with no entry here keeps it. There is no path that
+   * changes a pinned zone afterwards, which is the point of pinning it
+   * (SC-16), so a test that wants players in different zones says so here.
+   */
+  playerZones?: (string | undefined)[];
 };
 
 export type ScoringGame = {
@@ -320,6 +327,7 @@ export async function makeScoringGame(options: ScoringGameOptions = {}): Promise
       crew_id: crew.id,
       starts_at: bounds!.starts_at,
       ends_at: bounds!.ends_at,
+      time_zone: timeZone,
       first_day: firstDay,
       last_day: lastDay,
     })
@@ -343,9 +351,10 @@ export async function makeScoringGame(options: ScoringGameOptions = {}): Promise
 
     if (profileError) throw profileError;
 
+    // start_game pins each player's zone from this column, once.
     const { error: zoneError } = await admin
       .from('users')
-      .update({ timezone: timeZone })
+      .update({ timezone: options.playerZones?.[players.indexOf(player)] ?? timeZone })
       .eq('id', player.userId);
 
     if (zoneError) throw zoneError;
@@ -353,6 +362,7 @@ export async function makeScoringGame(options: ScoringGameOptions = {}): Promise
 
   const { data: started, error: startError } = await admin.rpc('start_game', {
     p_game_id: game.id,
+    p_time_zone: timeZone,
   });
 
   if (startError) throw startError;
@@ -380,6 +390,8 @@ export type MetricRow = {
   value: number;
   /** When it arrived. Default noon of its own day, which is inside any deadline. */
   reportedAt?: string;
+  /** When it happened, for an item that happens at a moment (a workout). */
+  measuredAt?: string;
 };
 
 /**
@@ -395,17 +407,21 @@ export async function putMetrics(rows: MetricRow[], timeZone = 'UTC'): Promise<v
     local_date: row.localDate,
     value: row.value,
     reported_at: row.reportedAt ?? null,
+    measured_at: row.measuredAt ?? null,
   }));
 
   await sql(
-    `insert into public.daily_metrics (user_id, scoring_item_id, local_date, value, reported_at)
+    `insert into public.daily_metrics (user_id, scoring_item_id, local_date, value,
+                                       reported_at, measured_at)
      select (r ->> 'user_id')::uuid, i.id, (r ->> 'local_date')::date, (r ->> 'value')::numeric,
             coalesce((r ->> 'reported_at')::timestamptz,
-                     (((r ->> 'local_date')::date::timestamp + interval '12 hours') at time zone $2))
+                     (((r ->> 'local_date')::date::timestamp + interval '12 hours') at time zone $2)),
+            (r ->> 'measured_at')::timestamptz
      from jsonb_array_elements($1::jsonb) r
      join public.scoring_items i on i.key = (r ->> 'item') and i.scoring_version = 1
      on conflict (user_id, scoring_item_id, local_date) do update
-       set value = excluded.value, reported_at = excluded.reported_at`,
+       set value = excluded.value, reported_at = excluded.reported_at,
+           measured_at = excluded.measured_at`,
     [JSON.stringify(payload), timeZone],
   );
 }
@@ -512,6 +528,8 @@ export type ScoredDay = {
   on_target: boolean;
   no_data: boolean;
   closed: boolean;
+  closed_at: string | null;
+  recorded_at: string | null;
   struck: boolean;
   entries: LedgerEntry[];
 };
@@ -519,7 +537,8 @@ export type ScoredDay = {
 const SCORED_ITEM_COLUMNS = `
   s.id::text as id, s.total_points, s.base_points, s.multiplier::text as multiplier,
   s.streak_days, s.on_target, s.no_data,
-  s.closed_at is not null as closed, s.struck_at is not null as struck,
+  s.closed_at is not null as closed, s.closed_at::text as closed_at,
+  s.recorded_at::text as recorded_at, s.struck_at is not null as struck,
   coalesce((select jsonb_agg(jsonb_build_object('factor', e.factor, 'points', e.points,
                                                 'reason', e.reason)
                    order by array_position(

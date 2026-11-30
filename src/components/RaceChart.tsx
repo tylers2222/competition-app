@@ -32,15 +32,27 @@ export function RaceChart({ game, players, me, today }: Props) {
   const [width, setWidth] = useState(0);
 
   const days = daysOf(game.first_day, game.last_day);
-  const drawnTo = Math.max(0, days.indexOf(today));
-  const ceiling = Math.max(1, ...players.flatMap(player => player.by_day.map(day => day.running_total)));
+  // -1 before the game starts and after it ends: there is no "Today" on
+  // the axis then, and putting it at the left end sat it on the first
+  // day's own label.
+  const todayAt = days.indexOf(today);
+
+  const totals = players.flatMap(player => player.by_day.map(day => day.running_total));
+  // A board can go below zero: a day of penalties with nothing scored is a
+  // negative running total, and a plot floored at zero drew that line
+  // under itself.
+  const low = Math.min(0, ...totals);
+  const high = Math.max(low + 1, ...totals);
 
   const leader = players.find(player => player.place === 1) ?? null;
   const mine = players.find(player => player.user_id === me) ?? null;
   const others = players.filter(player => player !== leader && player !== mine);
+  // Joint first is first: the frame draws the leading line yellow, and
+  // sorting put the other 1st-placed player in front of me.
+  const mineLeads = mine?.place === 1;
 
   const x = (index: number) => (days.length < 2 ? 0 : (index / (days.length - 1)) * width);
-  const y = (value: number) => HEIGHT - (value / ceiling) * HEIGHT;
+  const y = (value: number) => HEIGHT - ((value - low) / (high - low)) * HEIGHT;
 
   const pointsOf = (player: BoardPlayer) =>
     player.by_day
@@ -61,7 +73,7 @@ export function RaceChart({ game, players, me, today }: Props) {
               <Line key={player.user_id} points={pointsOf(player)} tone="grey" />
             ))}
             {leader && leader !== mine ? <Line points={pointsOf(leader)} tone="lead" /> : null}
-            {mine ? <Line points={pointsOf(mine)} tone={mine === leader ? 'lead' : 'you'} /> : null}
+            {mine ? <Line points={pointsOf(mine)} tone={mineLeads ? 'lead' : 'you'} /> : null}
 
             {leader && leader !== mine ? (
               <EndLabel
@@ -75,7 +87,7 @@ export function RaceChart({ game, players, me, today }: Props) {
               <EndLabel
                 points={pointsOf(mine)}
                 width={width}
-                tone={mine === leader ? 'lead' : 'you'}
+                tone={mineLeads ? 'lead' : 'you'}
                 label={chartLabel('You', mine.total)}
               />
             ) : null}
@@ -95,8 +107,17 @@ export function RaceChart({ game, players, me, today }: Props) {
       </View>
 
       <View style={styles.axis}>
-        <Text style={styles.axisLabel}>{dayAndNumber(game.first_day)}</Text>
-        <Text style={[styles.axisLabel, styles.axisToday, { left: x(drawnTo) }]}>Today</Text>
+        {/* On the first day "Today" is the left label, and on the last the
+            "Ends" label already names the day, so the marker only sits
+            under the plot in between (H-4). */}
+        <Text style={[styles.axisLabel, todayAt === 0 && styles.axisToday]}>
+          {todayAt === 0 ? 'Today' : dayAndNumber(game.first_day)}
+        </Text>
+        {todayAt > 0 && todayAt < days.length - 1 ? (
+          <Text style={[styles.axisLabel, styles.axisToday, styles.axisTodayAt, { left: x(todayAt) }]}>
+            Today
+          </Text>
+        ) : null}
         <Text style={styles.axisLabel}>{endsLabel(game.last_day)}</Text>
       </View>
     </View>
@@ -294,9 +315,11 @@ const styles = StyleSheet.create({
     fontSize: text.footnote,
   },
   axisToday: {
-    position: 'absolute',
     color: color.label,
     fontWeight: '700',
+  },
+  axisTodayAt: {
+    position: 'absolute',
     transform: [{ translateX: -18 }],
   },
 });

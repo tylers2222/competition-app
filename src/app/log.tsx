@@ -26,8 +26,10 @@ import {
   type ScoringItem,
   type TaskKind,
   type TaskProof,
+  amountFrom,
   isItemKey,
   itemsInBucket,
+  proofLinkFrom,
 } from '@/lib/scoring';
 import { MIN_TAP, color, radius, space, text } from '@/theme/tokens';
 
@@ -84,6 +86,11 @@ export default function Log() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // L-3: one name for this press of "Log it". A "Log it" that saved and
+  // then timed out on the way back is retried with the same name, and the
+  // server answers with the task it already wrote instead of a second one.
+  const [requestId] = useState(() => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+
   // The contract's `p_kind`: `described` or `number` for a nice-to-have,
   // `minutes` for a loggable non-negotiable, which is rest today.
   const form: TaskKind = pickedItem?.bucket === 'non_negotiable' ? 'minutes' : kind;
@@ -113,7 +120,14 @@ export default function Log() {
   }, [typed]);
 
   const onAddProof = useCallback(() => {
-    if (proof.length >= MAX_PROOF) return;
+    // An upload already running is the fourth piece a second "Add" would
+    // otherwise reach: the row is hidden at three, but two in flight are
+    // only counted when they land.
+    if (busy || proof.length >= MAX_PROOF) return;
+
+    /** Never past the limit, whatever landed while this one was out. */
+    const keep = (piece: TaskProof) =>
+      setProof(current => (current.length >= MAX_PROOF ? current : [...current, piece]));
 
     const add = async (pick: () => Promise<PickOutcome>) => {
       setError(null);
@@ -133,7 +147,7 @@ export default function Log() {
 
         const path = await backend.saveTaskProof(await toProofJpeg(outcome.uri));
 
-        setProof(current => [...current, { kind: 'photo', path }]);
+        keep({ kind: 'photo', path });
       } catch (caught) {
         setError(saveFailureMessage(failureKind(caught)));
       } finally {
@@ -147,15 +161,27 @@ export default function Log() {
       {
         text: 'Paste a link',
         onPress: () =>
-          Alert.prompt('Paste a link', undefined, url => {
-            const trimmed = url?.trim();
+          Alert.prompt('Paste a link', undefined, typed => {
+            if (!typed?.trim()) return;
 
-            if (trimmed) setProof(current => [...current, { kind: 'link', url: trimmed }]);
+            // L-4: the frame's own example has no "https://", and the
+            // server takes only a URL, so a bare host is read as one and
+            // anything else says so here rather than failing on save.
+            const link = proofLinkFrom(typed);
+
+            if (!link) {
+              setError(MESSAGES.notALink);
+
+              return;
+            }
+
+            setError(null);
+            keep(link);
           }),
       },
       { text: 'Cancel', style: 'cancel' },
     ]);
-  }, [proof.length]);
+  }, [busy, proof.length]);
 
   /**
    * L-5 and X-6: "Log it" saves, spins while it waits, and opens Task scored
@@ -171,13 +197,15 @@ export default function Log() {
 
     try {
       const result = await backend.logTask({
+        gameId,
+        requestId,
         item: picked,
         kind: form,
         description: form === 'described' ? description.trim() : null,
-        target: form === 'number' ? Number(target) : null,
-        actual: form === 'number' ? Number(actual) : null,
+        target: form === 'number' ? amountFrom(target) : null,
+        actual: form === 'number' ? amountFrom(actual) : null,
         unit: form === 'number' ? unit.trim() : null,
-        minutes: form === 'minutes' ? Number(minutes) : null,
+        minutes: form === 'minutes' ? amountFrom(minutes) : null,
         proof,
       });
 
@@ -196,7 +224,7 @@ export default function Log() {
     } finally {
       setBusy(false);
     }
-  }, [actual, description, form, gameId, minutes, picked, proof, target, unit]);
+  }, [actual, description, form, gameId, minutes, picked, proof, requestId, target, unit]);
 
   return (
     <Screen
@@ -274,6 +302,7 @@ export default function Log() {
                       accessibilityRole="button"
                       accessibilityLabel="Remove this proof"
                       hitSlop={8}
+                      style={styles.removeTap}
                       onPress={() => setProof(current => current.filter((_, at) => at !== index))}>
                       <Text style={styles.remove}>Remove</Text>
                     </Pressable>
@@ -370,15 +399,26 @@ function Fields(props: FieldProps) {
       ) : (
         <>
           <SectionLabel>Your target</SectionLabel>
-          <Field value={props.target} onChangeText={props.setTarget} keyboardType="decimal-pad" />
+          <Field
+            value={props.target}
+            onChangeText={props.setTarget}
+            keyboardType="decimal-pad"
+            accessibilityLabel="Your target"
+          />
           <SectionLabel>What you did</SectionLabel>
-          <Field value={props.actual} onChangeText={props.setActual} keyboardType="decimal-pad" />
+          <Field
+            value={props.actual}
+            onChangeText={props.setActual}
+            keyboardType="decimal-pad"
+            accessibilityLabel="What you did"
+          />
           <SectionLabel>Unit</SectionLabel>
           <Field
             value={props.unit}
             onChangeText={props.setUnit}
             maxLength={MAX_UNIT}
             placeholder="hours, pages"
+            accessibilityLabel="Unit"
           />
         </>
       )}
@@ -398,8 +438,8 @@ function isValid(
   }
 
   if (form === 'number') {
-    const target = Number(fields.target);
-    const actual = Number(fields.actual);
+    const target = amountFrom(fields.target);
+    const actual = amountFrom(fields.actual);
     const unit = fields.unit.trim();
 
     return (
@@ -412,7 +452,7 @@ function isValid(
     );
   }
 
-  const minutes = Number(fields.minutes);
+  const minutes = amountFrom(fields.minutes);
 
   return (
     Number.isInteger(minutes) && minutes >= MIN_REST_MINUTES && minutes <= MAX_REST_MINUTES
@@ -526,7 +566,7 @@ const styles = StyleSheet.create({
   },
   segment: {
     flex: 1,
-    minHeight: MIN_TAP - 8,
+    minHeight: MIN_TAP,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.sm,
@@ -563,6 +603,11 @@ const styles = StyleSheet.create({
   remove: {
     color: color.label2,
     fontSize: text.subhead,
+  },
+  removeTap: {
+    minHeight: MIN_TAP,
+    justifyContent: 'center',
+    paddingLeft: space.x3,
   },
   add: {
     flex: 1,

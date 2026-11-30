@@ -15,8 +15,11 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
+  chartValueText,
   chipFor,
   countText,
+  dayAndNumber,
+  endsLabel,
   crewSeesTask,
   dayLine,
   dayWord,
@@ -68,6 +71,9 @@ import { ITEM_KEYS, NON_NEGOTIABLES } from '../../src/lib/scoring';
 
 const ZONE = 'Europe/London';
 
+/** The copy's own capitalisation, so a case states the line and not the rule. */
+const capitalise = (line: string) => line.charAt(0).toUpperCase() + line.slice(1);
+
 /** Wednesday 9 December 2026, the day journey 5 is drawn on. */
 const WED = '2026-12-09';
 const WED_MORNING = new Date('2026-12-09T08:30:00Z');
@@ -85,6 +91,8 @@ function scoringItem(key: ItemKey, over: Partial<ScoringItem> = {}): ScoringItem
     loggable: key === 'rest' || key === 'side_project' || key === 'overtime',
     // `scoring_items.day_word`, plural, as the migration seeds it.
     day_word: key === 'sleep' ? 'nights' : 'days',
+    // `scoring_items.shows_time`: the workouts happen at a moment.
+    shows_time: key === 'gym' || key === 'run',
     sort_order: 1,
     ...over,
   };
@@ -127,6 +135,24 @@ describe('the numbers, as the frame writes them', () => {
         expect(durationText(hours * 60 + minutes)).toBe(`${hours} h 0${minutes}`);
       }),
       { numRuns: 100 },
+    );
+  });
+
+  it('writes a chart hour as the frame does, "7:40" and not "7 h 40"', () => {
+    expect(chartValueText('sleep', 460)).toBe('7:40');
+    expect(chartValueText('sleep', 485)).toBe('8:05');
+    expect(chartValueText('sleep', 480)).toBe('8:00');
+    // Under an hour there is nothing to put a colon between.
+    expect(chartValueText('gym', 45)).toBe('45 min');
+    // Only a duration is a clock reading; the rest keep their own unit.
+    expect(chartValueText('walk', 6400)).toBe(valueText('walk', 6400));
+    expect(chartValueText('run', 5200)).toBe(valueText('run', 5200));
+
+    fc.assert(
+      fc.property(fc.integer({ min: 60, max: 1_440 }), minutes => {
+        expect(chartValueText('sleep', minutes)).toMatch(/^\d+:[0-5]\d$/);
+      }),
+      { numRuns: 300 },
     );
   });
 
@@ -296,27 +322,63 @@ describe('every number from a setting is read from it (SC-12, X-14)', () => {
 
   it('I-3: the next step names the steps to go and what a miss does', () => {
     expect(
-      nextStepFootnote('sleep', 'nights', { days_to_go: 3, multiplier: 2 }, { target: 480, target_max: null }),
+      nextStepFootnote(
+        'sleep',
+        'nights',
+        { days_to_go: 3, multiplier: 2 },
+        { target: 480, target_max: null },
+        1.5,
+      ),
     ).toBe(
       '3 more nights on target makes it ×2. One night under 8 h and it goes back to ×1.',
     );
     expect(
-      nextStepFootnote('walk', 'days', { days_to_go: 1, multiplier: 1.5 }, { target: 9000, target_max: null }),
+      nextStepFootnote(
+        'walk',
+        'days',
+        { days_to_go: 1, multiplier: 1.5 },
+        { target: 9000, target_max: null },
+        1.25,
+      ),
     ).toBe(
       '1 more day on target makes it ×1.5. One day under 9,000 and it goes back to ×1.',
     );
     expect(
-      nextStepFootnote('eat', 'days', { days_to_go: 2, multiplier: 1.5 }, { target: 2200, target_max: 2600 }),
+      nextStepFootnote(
+        'eat',
+        'days',
+        { days_to_go: 2, multiplier: 1.5 },
+        { target: 2200, target_max: 2600 },
+        1.25,
+      ),
     ).toContain('outside 2,200 to 2,600 kcal');
     expect(
-      nextStepFootnote('side_project', 'days', { days_to_go: 2, multiplier: 1.5 }, null),
+      nextStepFootnote('side_project', 'days', { days_to_go: 2, multiplier: 1.5 }, null, 1.25),
     ).toContain('One day without one');
+  });
+
+  it('I-3: nothing goes back to ×1 when it already is ×1', () => {
+    fc.assert(
+      fc.property(anyItem, fc.integer({ min: 1, max: 9 }), (item, togo) => {
+        const line = nextStepFootnote(
+          item,
+          'days',
+          { days_to_go: togo, multiplier: 1.25 },
+          { target: 480, target_max: null },
+          null,
+        );
+
+        expect(line).toBe(`${togo} more ${dayWord('days', togo)} on target makes it ×1.25.`);
+        expect(line).not.toContain('goes back');
+      }),
+      { numRuns: 100 },
+    );
   });
 
   it('I-3: there is no next-step line at the top step', () => {
     fc.assert(
       fc.property(anyItem, item => {
-        expect(nextStepFootnote(item, 'days', null, { target: 1, target_max: null })).toBeNull();
+        expect(nextStepFootnote(item, 'days', null, { target: 1, target_max: null }, 1.5)).toBeNull();
       }),
       { numRuns: 100 },
     );
@@ -351,7 +413,9 @@ describe('Home', () => {
         ends_at: '2026-12-13T23:59:59Z',
         first_day: '2026-12-01',
         last_day: '2026-12-13',
+        time_zone: ZONE,
         state: 'running',
+        health: { night_starts_at_hour: 18, workout_types: { gym: [50], run: [37] } },
       },
       me: 'dan',
       players,
@@ -372,6 +436,21 @@ describe('Home', () => {
       latest: null,
     };
   }
+
+  it('H-4: the axis ends with the day and its number, with no month', () => {
+    expect(endsLabel('2026-12-13')).toBe('Ends Sun 13');
+
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 364 }), offset => {
+        const day = new Date(Date.UTC(2026, 0, 1 + offset)).toISOString().slice(0, 10);
+
+        expect(endsLabel(day)).toBe(`Ends ${dayAndNumber(day)}`);
+        // "Ends Sun 13 Dec" is the frame's left-hand label, not this one.
+        expect(endsLabel(day).split(' ')).toHaveLength(3);
+      }),
+      { numRuns: 200 },
+    );
+  });
 
   it('H-1: the gap is to the member one place away, not to the leader', () => {
     expect(standingLine(board())).toBe("You're 3rd, 17 behind Tyler.");
@@ -538,6 +617,14 @@ describe('Your day', () => {
       'Reach 9,000 today to keep it',
     );
   });
+
+  it('does not ask for sleep tonight to keep a streak today', () => {
+    // A night belongs to the morning it ends on, so the sleep that keeps
+    // today's streak is last night's and tonight's counts for tomorrow.
+    expect(keepWarning('sleep', { target: 480, target_max: null })).toBe('Last night needs 8 h');
+    expect(keepWarning('sleep', null)).not.toContain('tonight');
+    expect(keepWarning('sleep', { target: 480, target_max: null })).not.toContain('tonight');
+  });
 });
 
 describe('Item detail', () => {
@@ -596,6 +683,39 @@ describe('Item detail', () => {
     ).toBe('8 h or more, 4 nights in a row.');
   });
 
+  it('I-1: a nice-to-have on a streak says the streak, not "Nothing yet."', () => {
+    // A nice-to-have has no target and no daily value, and the subtitle
+    // under "Side project, ×1.25" read "Nothing yet." while the streak
+    // that earned the chip was running.
+    fc.assert(
+      fc.property(
+        fc.constantFrom<ItemKey>('side_project', 'overtime'),
+        fc.integer({ min: 1, max: 30 }),
+        (item, streak) => {
+          const line = detailSubtitle(
+            {
+              item,
+              dayWord: 'days',
+              status: 'final',
+              streak,
+              value: null,
+              target: null,
+              deadlineAt: '2026-12-10T12:00:00Z',
+              missPenalty: 0,
+              isToday: true,
+            },
+            WED_MORNING,
+            'UTC',
+          );
+
+          expect(line).toBe(`${capitalise(streakLine('days', streak))}.`);
+          expect(line).not.toBe('Nothing yet.');
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
   it('falls back to the last value against the target with no streak', () => {
     expect(
       detailSubtitle(
@@ -619,6 +739,19 @@ describe('Item detail', () => {
   it('says what the crew sees, and what only you do', () => {
     expect(privacyFootnote('sleep', 13)).toBe('Only you see your hours. Your crew sees +13.');
     expect(privacyFootnote('walk', 5)).toBe('Only you see your steps. Your crew sees +5.');
+  });
+
+  it('X-15: a day with no score shows the crew nothing, not "+0"', () => {
+    fc.assert(
+      fc.property(anyItem, item => {
+        const line = privacyFootnote(item, null);
+
+        expect(line).not.toContain('+0');
+        expect(line).not.toContain('crew sees');
+        expect(line.startsWith('Only you see your ')).toBe(true);
+      }),
+      { numRuns: 100 },
+    );
   });
 
   it('writes a target as "or more", or as a band', () => {
@@ -647,6 +780,7 @@ describe('Multipliers', () => {
       ended_at_streak: null,
       today_value: null,
       target: null,
+      target_max: null,
       ...over,
     };
   }
@@ -665,6 +799,20 @@ describe('Multipliers', () => {
         'days',
       ),
     ).toBe('2 days. Reach 9,000 today.');
+    // Eat is a band, and dropping its top says the wrong target.
+    expect(
+      multiplierRowSubtitle(
+        row({
+          item: 'eat',
+          state: 'not_kept_today',
+          streak: 2,
+          multiplier: 1.25,
+          target: 2200,
+          target_max: 2600,
+        }),
+        'days',
+      ),
+    ).toBe('2 days. Stay inside 2,200 to 2,600 kcal today.');
     expect(
       multiplierRowSubtitle(
         row({ item: 'side_project', state: 'not_kept_today', streak: 2, multiplier: 1.25 }),
@@ -765,6 +913,41 @@ describe("A member's game", () => {
         ZONE,
       ),
     ).toBe('Not logged');
+  });
+
+  it('G-1: only a workout row says when it happened', () => {
+    // The frame puts "From Health, this morning" on the run and plain
+    // "From Health" on the night's sleep (J2.1, J5.5).
+    expect(
+      memberSubtitle(
+        memberRow({ item: 'run', streak: 0, status: 'final', points: 14 }),
+        scoringItem('run'),
+        2,
+        WED_MORNING,
+        ZONE,
+      ),
+    ).toBe('From Health, this morning');
+
+    fc.assert(
+      fc.property(
+        fc.constantFrom<ItemKey>('sleep', 'walk', 'eat'),
+        fc.integer({ min: 0, max: 6 }),
+        (item, hoursAgo) => {
+          const at = new Date(WED_MORNING.getTime() - hoursAgo * 3_600_000).toISOString();
+
+          const line = memberSubtitle(
+            memberRow({ item, streak: 0, status: 'final', at }),
+            scoringItem(item),
+            2,
+            WED_MORNING,
+            ZONE,
+          );
+
+          expect(line).toBe('From Health');
+        },
+      ),
+      { numRuns: 200 },
+    );
   });
 
   it('G-1: no subtitle of any member row can hold a raw value', () => {
