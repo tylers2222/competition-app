@@ -367,6 +367,8 @@ function summarize(suite, event, changed, result) {
 }
 
 async function main() {
+  throw new Error("PROOF: forced failure of the impact step");
+
   const args = parseArgs(process.argv.slice(2));
   const suite = args.get('suite');
   const event = args.get('event') || 'unknown';
