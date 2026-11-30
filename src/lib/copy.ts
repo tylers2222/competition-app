@@ -884,3 +884,4 @@ export function memberFootnote(firstName: string | null): string {
 }
 
 // Proof for the test impact PR.
+// A second line for the timing sample.
