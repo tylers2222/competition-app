@@ -177,7 +177,8 @@ jobs:
           # so the canary below can compare the installed app with it.
           OUT="$RUNNER_TEMP/bundle"; rm -rf "$OUT"; mkdir -p "$OUT/assets"
           # PROOF (revert before ready): bundle the previous commit's src/, a stale bundle.
-          git checkout HEAD~1 -- src
+          git fetch -q --depth=1 origin "${{ github.event.pull_request.base.sha }}"
+          git checkout FETCH_HEAD -- src
           npx expo export:embed \
             --entry-file "$ENTRY" \
             --platform ios \
