@@ -18,8 +18,9 @@ import {
 } from './helpers/stack';
 
 /**
- * The twenty-four tables the two home migrations add: fifteen for scoring,
- * and nine for the challenges, the data requests and the pot.
+ * The twenty-five tables the home migrations add: fifteen for scoring, nine
+ * for the challenges, the data requests and the pot, and one for the studies
+ * behind a target rule.
  */
 const SCORING_TABLES = [
   'scoring_settings',
@@ -28,6 +29,7 @@ const SCORING_TABLES = [
   'rubrics',
   'rubric_levels',
   'target_rules',
+  'target_rule_citations',
   'health_workout_types',
   'game_participants',
   'game_targets',

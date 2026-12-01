@@ -9,6 +9,8 @@ supabase/
   migrations/20261129120000_first_run.sql     sign-in and onboarding
   migrations/20261130120000_home_scoring.sql  scoring, multipliers, the ledger
   migrations/20261130130000_home_slice2.sql   challenges, data requests, the pot
+  migrations/20261130140000_target_evidence.sql  the evidence behind a target
+  migrations/20261130150000_approved_targets.sql the approved targets, scoring version 2
   verify/                                     a local test harness, never applied
 ```
 

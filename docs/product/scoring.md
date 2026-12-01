@@ -15,7 +15,17 @@ Scoring is the core of the product. It is what lets a gym session, a walk and a 
 - **[Decided]** Hitting a constant earns points. Missing a constant earns nothing. There is no penalty.
 - **[Decided]** The targets for constants come from evidence: we synthesize PubMed studies on what is actually good for people.
 - **[Decided]** The PubMed synthesis is in the first release. The first release does not launch with made-up or placeholder targets.
-- **[Assumption]** The food target depends on the person (body weight and whether they are bulking or cutting), so at least that target is per person. Steps and sleep may be the same for everyone, if the evidence says so.
+- **[Decided]** (2026-11-30) The food target depends on the person: sex, body weight and goal. Steps, sleep, rest and drinks are the same for everyone except that drinks differ by sex. Source: the baselines write-up, section "Approved targets" ([Baseline Targets](https://claude.ai/artifact/G6UoNx7JShQGkSZFqYmz9Z)), loaded as scoring version 2 by `supabase/migrations/20261130150000_approved_targets.sql`.
+- **[Decided]** (2026-11-30) The approved daily targets, for adults 18 and over, each with its PubMed studies in `target_rule_citations`:
+  - sleep: 7 h asleep, band 7 to 9 h, safe floor 7 h (strong)
+  - steps: 8,000 a day, safe floor 4,000 (moderate)
+  - food: a band around predicted energy need by sex, weight and goal; floor 75% and ceiling 120% of need (moderate)
+  - drinks (new): women 1.5 L, men 2.0 L, safe floor 1.5 L (moderate for 1.5 L, weak above)
+  - rest: 30 min a day (weak)
+- **[Decided]** (2026-11-30) Strength (60 min a week) and Cardio (150 min a week, 300 when cutting) are weekly targets. They are not loaded until the scorer reads a weekly period; there is no daily stand-in. Run is no longer its own item.
+- **[Decided]** (2026-12-01) No Protein item for now: food is scored on calories only. Tyler: "Think we scrap protein and just keep it to calories at the moment, keep it simple". The write-up's protein rows (R12 to R14) are not loaded.
+- **[Decided]** (2026-12-01) Drinks scores 4 points at most, 1 point off for a miss, no baseline bonus (Tyler: "Water can stay", on the 4 / 1 / 0 recommendation).
+- **[Decided]** (2026-12-01) New games stay on version 1 until the phone reads water from Apple Health (Tyler's option A).
 
 ### Earned points (everything outside the constants)
 

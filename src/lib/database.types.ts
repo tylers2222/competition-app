@@ -1,9 +1,11 @@
 /**
- * The shape of the database the app can reach, in the form `supabase gen
- * types typescript` writes. It is kept by hand to match
- * supabase/migrations, and lists only the tables and functions the app
- * calls. With it the client returns typed rows, so backend.ts reads them
- * without casting.
+ * The shape of the database, in the form `supabase gen types typescript`
+ * writes. It is kept by hand to match supabase/migrations. It lists the
+ * functions the app calls, the two tables the app reaches, and the two target
+ * rule tables, which the app cannot reach at all: they are here so that the
+ * owner script that loads the evidence-based targets and the tests that read
+ * them back are typed against one place. With it the client returns typed
+ * rows, so backend.ts reads them without casting.
  *
  * The scoring functions of `build/contract.md` each return one `jsonb`
  * object, so their `Returns` are the shapes `scoring.ts` holds rather than a
@@ -79,6 +81,176 @@ export type Database = {
         };
         Insert: never;
         Update: never;
+        Relationships: [];
+      };
+
+      /**
+       * The PubMed synthesis as versioned rules
+       * (supabase/migrations/20261130120000_home_scoring.sql, and the
+       * evidence columns of 20261130140000_target_evidence.sql).
+       *
+       * The app holds no privilege on this table and no row rule lets it
+       * read one: targets reach a screen only through the read functions
+       * below. The Insert and Update shapes are what the owner script and
+       * the load migration write with the service key.
+       *
+       * `target = target_base + target_per_kg * weight_kg`, rounded to
+       * `round_to`. `range_low` and `range_high` are what the evidence
+       * gives and nothing scores off them. `citations` is superseded by
+       * target_rule_citations and kept for version 1's sample rows.
+       */
+      target_rules: {
+        Row: {
+          id: string;
+          scoring_version: number;
+          scoring_item_id: string;
+          sex: string;
+          goal: string;
+          target_base: number;
+          target_per_kg: number;
+          target_max_base: number | null;
+          target_max_per_kg: number;
+          safe_min_base: number | null;
+          safe_min_per_kg: number;
+          safe_max_base: number | null;
+          safe_max_per_kg: number;
+          round_to: number;
+          evidence: string | null;
+          citations: string | null;
+          approved_at: string | null;
+          approved_by_user_id: string | null;
+          created_at: string;
+          updated_at: string;
+          age_min: number;
+          age_max: number | null;
+          period: string;
+          evidence_strength: string | null;
+          range_low: number | null;
+          range_high: number | null;
+          status: string;
+        };
+        Insert: {
+          id?: string;
+          scoring_version: number;
+          scoring_item_id: string;
+          sex?: string;
+          goal?: string;
+          target_base?: number;
+          target_per_kg?: number;
+          target_max_base?: number | null;
+          target_max_per_kg?: number;
+          safe_min_base?: number | null;
+          safe_min_per_kg?: number;
+          safe_max_base?: number | null;
+          safe_max_per_kg?: number;
+          round_to?: number;
+          evidence?: string | null;
+          citations?: string | null;
+          approved_at?: string | null;
+          approved_by_user_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+          age_min?: number;
+          age_max?: number | null;
+          period?: string;
+          evidence_strength?: string | null;
+          range_low?: number | null;
+          range_high?: number | null;
+          status?: string;
+        };
+        Update: {
+          id?: string;
+          scoring_version?: number;
+          scoring_item_id?: string;
+          sex?: string;
+          goal?: string;
+          target_base?: number;
+          target_per_kg?: number;
+          target_max_base?: number | null;
+          target_max_per_kg?: number;
+          safe_min_base?: number | null;
+          safe_min_per_kg?: number;
+          safe_max_base?: number | null;
+          safe_max_per_kg?: number;
+          round_to?: number;
+          evidence?: string | null;
+          citations?: string | null;
+          approved_at?: string | null;
+          approved_by_user_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+          age_min?: number;
+          age_max?: number | null;
+          period?: string;
+          evidence_strength?: string | null;
+          range_low?: number | null;
+          range_high?: number | null;
+          status?: string;
+        };
+        Relationships: [];
+      };
+
+      /**
+       * One row per study behind a rule
+       * (20261130140000_target_evidence.sql). Closed to the app for the
+       * same reason target_rules is.
+       *
+       * A row carries a `pmid` or a `url` and may carry both. `sample_size`
+       * is null when the paper does not say, never 0. `numbers_from` says
+       * whether the numbers came from the abstract or the full text.
+       */
+      target_rule_citations: {
+        Row: {
+          id: string;
+          target_rule_id: string;
+          pmid: string | null;
+          url: string | null;
+          first_author: string;
+          year: number;
+          title: string;
+          study_type: string;
+          sample_size: number | null;
+          outcome: string;
+          finding: string;
+          numbers_from: string;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          target_rule_id: string;
+          pmid?: string | null;
+          url?: string | null;
+          first_author: string;
+          year: number;
+          title: string;
+          study_type: string;
+          sample_size?: number | null;
+          outcome: string;
+          finding: string;
+          numbers_from: string;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          target_rule_id?: string;
+          pmid?: string | null;
+          url?: string | null;
+          first_author?: string;
+          year?: number;
+          title?: string;
+          study_type?: string;
+          sample_size?: number | null;
+          outcome?: string;
+          finding?: string;
+          numbers_from?: string;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
         Relationships: [];
       };
     };
