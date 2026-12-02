@@ -62,8 +62,8 @@ jobs:
       - name: Read the local address and keys
         run: |
           set -euo pipefail
-          supabase status || true
-          supabase status -o env > supabase.env
+          # Stack mode refuses the legacy -o env; --env is the form here.
+          supabase status --env > supabase.env
           echo "Variable names from supabase status -o env:"
           cut -d= -f1 supabase.env
           set -a
@@ -72,7 +72,7 @@ jobs:
           rm -f supabase.env
           {
             echo "SUPABASE_URL=$API_URL"
-            echo "SUPABASE_ANON_KEY=$ANON_KEY"
+            echo "SUPABASE_ANON_KEY=${ANON_KEY:-$PUBLISHABLE_KEY}"
             echo "SUPABASE_DB_URL=$DB_URL"
           } >> "$GITHUB_ENV"
           echo "API_URL=$API_URL"
@@ -134,4 +134,4 @@ jobs:
 
       - name: Stop Supabase
         if: always()
-        run: supabase stop || true
+        run: supabase stop || supabase stack stop --all || true
