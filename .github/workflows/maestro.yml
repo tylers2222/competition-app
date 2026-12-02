@@ -80,6 +80,16 @@ jobs:
       SUPABASE_EXPERIMENTAL_STACK: "1"
       SUPABASE_TELEMETRY_DISABLED: "1"
       SUPABASE_NO_UPDATE_NOTIFIER: "1"
+      # Expo SDK 58 links its own modules as prebuilt XCFrameworks by
+      # default. Third-party pods it can prebuild (RNScreens, RNReanimated,
+      # RNWorklets, safe-area-context) are downloaded at pod install only
+      # when this is set; EAS Build sets this URL (expo/eas-cli build-tools
+      # src/ios/pod.ts). An artifact exists only for the exact versions SDK
+      # 58 pins (bundledNativeModules), which is why reanimated and worklets
+      # are pinned in package.json. A 404 falls back to building that pod
+      # from source. The native cache keys below name the mode, so empty it
+      # to build every pod from source.
+      EXPO_PRECOMPILED_MODULES_BASE_URL: https://storage.googleapis.com/eas-build-precompiled-modules/
     steps:
       - uses: actions/checkout@v4
         with:
@@ -119,11 +129,15 @@ jobs:
           FINGERPRINT=$(npx @expo/fingerprint fingerprint:generate --platform ios \
             | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0)).hash)')
           XCODE=$(xcodebuild -version | head -1 | tr -cd '[:alnum:].')
-          KEY="maestro-ios-app-$ImageOS-$XCODE-$FINGERPRINT"
+          # Prebuilt and source pods compile different targets, so neither
+          # build's compilation cache counts as warm for the other: the mode
+          # is in the restore-keys prefix too.
+          PODS=$([ -n "$EXPO_PRECOMPILED_MODULES_BASE_URL" ] && echo prebuilt || echo source)
+          KEY="maestro-ios-app-$ImageOS-$XCODE-$PODS-$FINGERPRINT"
           echo "Native cache key: $KEY"
           echo "key=$KEY" >> "$GITHUB_OUTPUT"
-          echo "cas-key=maestro-ios-cas-$ImageOS-$XCODE-$FINGERPRINT" >> "$GITHUB_OUTPUT"
-          echo "cas-prefix=maestro-ios-cas-$ImageOS-$XCODE-" >> "$GITHUB_OUTPUT"
+          echo "cas-key=maestro-ios-cas-$ImageOS-$XCODE-$PODS-$FINGERPRINT" >> "$GITHUB_OUTPUT"
+          echo "cas-prefix=maestro-ios-cas-$ImageOS-$XCODE-$PODS-" >> "$GITHUB_OUTPUT"
 
       - name: Restore the cached native build
         if: steps.impact.outputs.zero != 'true'
@@ -186,20 +200,48 @@ jobs:
           rm -rf build
           # xcodebuild applies this file on top of every target's settings.
           XCCONFIG="$RUNNER_TEMP/compile-cache.xcconfig"
+          # The bundle the Xcode phase would embed is replaced by the fresh
+          # one below on every run, so the build skips making it. It is a
+          # build setting, not an env var: for a Release Simulator build
+          # expo run:ios drops SKIP_BUNDLING from the env it passes to
+          # xcodebuild, and Xcode gives every build setting to its script
+          # phases. A Simulator app for the flows needs no dSYM (about 35 s,
+          # and dsymutil cannot read cached objects' debug info anyway).
+          # A generic-Simulator Release build makes arm64 and x86_64 slices
+          # of every target (503 clang compiles and scans each, run
+          # 46862466265); the runner and its simulator are arm64 only.
           printf '%s\n' \
             'COMPILATION_CACHE_ENABLE_CACHING = YES' \
             'CLANG_ENABLE_COMPILE_CACHE = YES' \
-            'SWIFT_ENABLE_COMPILE_CACHE = YES' > "$XCCONFIG"
+            'SWIFT_ENABLE_COMPILE_CACHE = YES' \
+            'ARCHS = arm64' \
+            'SKIP_BUNDLING = 1' \
+            'DEBUG_INFORMATION_FORMAT = dwarf' > "$XCCONFIG"
           export XCODE_XCCONFIG_FILE="$XCCONFIG"
-          # The bundle the Xcode phase would embed is replaced by the fresh
-          # one below on every run, so the build skips making it (about 30 s).
-          export SKIP_BUNDLING=1
+          # Makes expo run:ios pass -showBuildTimingSummary to xcodebuild.
+          export EXPO_PROFILE=1
           ls -d ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex 2>/dev/null \
             && du -sh ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex || echo "No compilation cache restored"
+          START=$SECONDS
           npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
+          BUILD_SECONDS=$((SECONDS - START))
           echo "::group::Compilation cache after the build"
           find ~/Library/Developer/Xcode/DerivedData ios/build -maxdepth 3 -iname '*CompilationCache*' -exec du -sh {} + 2>/dev/null || true
           echo "::endgroup::"
+          # expo run:ios formats the output and hides Xcode's cache notes;
+          # it writes the raw xcodebuild output to .expo/xcodebuild.log.
+          # Xcode prints "N hits / M cacheable tasks (P%)" per build.
+          LOG=.expo/xcodebuild.log
+          HITS=$(grep -E 'cacheable tasks' "$LOG" | tail -1 || true)
+          COMPILES=$(grep -cE '^(CompileC|SwiftCompile|SwiftDriverJobDiscovery) ' "$LOG" || true)
+          echo "Build seconds: $BUILD_SECONDS"
+          echo "Compilation cache: ${HITS:-no hit/miss note in the xcodebuild log}"
+          echo "Compile tasks in the log: $COMPILES"
+          echo "::group::Build timing summary"
+          sed -n '/Build Timing Summary/,$p' "$LOG" | head -60 || true
+          echo "::endgroup::"
+          { echo "### Native build"; echo "- Build seconds: $BUILD_SECONDS";
+            echo "- Compilation cache: ${HITS:-no note}"; echo "- Compile tasks: $COMPILES"; } >> "$GITHUB_STEP_SUMMARY"
 
       # Saved on master only. Each store is about 1.1 GB and the repo's
       # caches are near the 10 GB limit; PRs restore master's store.
