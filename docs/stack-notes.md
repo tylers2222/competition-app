@@ -17,11 +17,18 @@ Verified facts about the libraries and tools in this app. One heading per librar
 
 - 0.37.2 builds for the iOS Simulator on React Native 0.88.1 on a `macos-26` runner: `pod install` sets up ReactNativeCore from the prebuilt 0.88.1 artifacts, and `xcodebuild` compiles `RawPropsCompat.cpp`, copies the generated compatibility header and packages `libNitroModules.a` with no error, as do `@kingstinct/react-native-healthkit`'s generated `Hybrid*Spec.cpp` files. So margelo/nitro #2052 did not reproduce there. Measured in the Maestro job of competition-app PR #6 (run 46212864566, 01:49 to 02:14), whose build was cancelled 20 minutes later while compiling the expo pods, so this covers the nitro pod and not yet the whole app. Checked 29 Nov 2026.
 
-## Maestro CLI
+## maestro-runner (1.1.31), runs the Maestro flows in CI
 
-- Pinned to 2.12.1 in CI (`MAESTRO_VERSION=2.12.1` before the install script). 2.13.0 came out 27 Nov 2026. Source: https://docs.maestro.dev/maestro-cli/how-to-install-maestro-cli/update-the-maestro-cli.md, https://github.com/mobile-dev-inc/maestro/releases (29 Nov 2026).
-- Needs Java 17+ and Xcode command line tools on macOS. Source: https://docs.maestro.dev/maestro-cli/how-to-install-maestro-cli.md (29 Nov 2026).
-- `takeScreenshot: name` writes `name.png` into the flow's artifact folder under `--test-output-dir`. Source: https://docs.maestro.dev/reference/commands-available/takescreenshot.md (29 Nov 2026).
+- CI runs the `.maestro/` YAML flows with maestro-runner (Go binary, Apache-2.0, no JVM), pinned exactly in devDependencies and run as `npx maestro-runner`. It replaced the Maestro CLI (2.12.1, a JVM download) on 2 Dec 2026. The npm package has no postinstall and downloads nothing; the platform binary is the optional dependency `@devicelab/maestro-runner-darwin-arm64`. Source: https://github.com/devicelab-dev/maestro-runner, the package README (2 Dec 2026).
+- Driver: `devicelab` (the iOS default since 1.1.28). Its iOS agent ships prebuilt in the npm package and is closed-source freeware, free for CI use (`drivers/LICENSE-BINARIES.md` in the darwin package). The open-source `wda` driver builds WebDriverAgent with xcodebuild on a fresh runner (4-6 min) and, in 1.1.31, fails selectors with an apostrophe: it puts the text into an NSPredicate unescaped ("Unable to parse the format string ... 'You're in.*'"). Source: maestro-bench runs 46856069469, 46863217661, 46867454515 (2 Dec 2026).
+- Benchmark on macos-26, iPhone 16e / iOS 26.2, 10 flows, one simulator: Maestro 2.12.1 wall 524-582 s; maestro-runner devicelab 319-415 s, same 10/10 result. Same runs.
+- Flags (trust `npx maestro-runner --help` over the docs site, which lags): global flags (`--platform`, `--device`, `--driver`, `--app-file`) go before `test`; `--format junit --output <file> --test-output-dir <dir>` work as in Maestro, but the test output dir gets a timestamp subfolder. Driver start timeout is `MAESTRO_DRIVER_START_TIMEOUT` in seconds (Maestro's was `MAESTRO_DRIVER_STARTUP_TIMEOUT` in ms). Source: `--help` of 1.1.31 (2 Dec 2026).
+- On devicelab iOS, `launchApp clearState` reinstalls the app from a copy staged from `--app-file`, so pass `--app-file`. Text and id selectors match the whole value, case-insensitively (since 1.1.28). Source: https://devicelab.dev/open-source/maestro-runner/docs/flow-commands (2 Dec 2026).
+- Two simulators with `--parallel 2` on the 3-CPU macos-26 runner: boot took 11m17s and the second install timed out (run 46856381892), so CI uses one.
+
+## Maestro flow format
+
+- `takeScreenshot: name` under maestro-runner 1.1.31 writes `<test-output-dir>/<timestamp>/assets/flow-NNN/cmd-NNN-name.png`, not `name.png` in the flow's folder (Maestro's layout). The same PNGs are copied into `allure-results/`. Source: artifacts of maestro-ios run 46873232307 (2 Dec 2026).
 - `launchApp.permissions` and `setPermissions` have no `health` option on iOS. Apple's Health sheet must be tapped in the UI. Source: https://docs.maestro.dev/maestro-flows/flow-control-and-logic/permissions.md (29 Nov 2026).
 - `launchApp` takes `clearState: true` and `clearKeychain: true` (iOS) for a fresh-install start. Source: https://docs.maestro.dev/reference/commands-available/launchapp.md (29 Nov 2026).
 
@@ -51,10 +58,6 @@ Verified facts about the libraries and tools in this app. One heading per librar
 
 - `actions/cache/restore` outputs `cache-hit` (exact key match). A PR can restore caches saved on the default branch, not caches from other PRs, so the Maestro workflow also runs on push to master. Source: https://github.com/actions/cache and restore/README.md (29 Nov 2026).
 - `actions/cache/restore@v5` has `lookup-only: true`: it sets `cache-hit` for the exact key without downloading the cache. `actions/cache/save` with a key that already exists only warns; check `cache-hit` first to skip it. Source: https://github.com/actions/cache/blob/v5/restore/action.yml and save/README.md (30 Nov 2026).
-
-## Maestro CLI (continued)
-
-- On a fresh `macos-26` runner the iOS driver once failed to start in the default time ("iOS driver not ready in time"); CI sets `MAESTRO_DRIVER_STARTUP_TIMEOUT=180000` (ms) on the flows step. Source: run 46228974559 (29 Nov 2026).
 
 ## @kingstinct/react-native-healthkit (16.2.0)
 
@@ -104,6 +107,6 @@ Read from the published package (`lib/typescript/**`, `ios/*.swift`) for `@kings
 - A changed file matching `forceRerunTriggers` (default `**/package.json/**`, `**/vitest.config.*/**`, `**/vite.config.*/**`) selects every test. Source: same function, and https://vitest.dev/config/#forcereruntriggers (30 Nov 2026).
 - The same selection is reachable without running tests: `createVitest('test', { related: files, run: true, watch: false })` from `vitest/node`, then `getRelevantTestSpecifications()`. `vitest list --filesOnly` also calls it, but the `list` command takes `--changed` and not a file list. Source: the 3.2.7 CLI and node API source, tried on this repo (30 Nov 2026).
 
-## Maestro CLI (test impact)
+## maestro-runner (test impact)
 
-- `maestro test` takes one or more flow files or folders (`<flowFiles>...`). A folder runs the flow files at its top level, so `.maestro/subflows/` is not run on its own. Source: https://docs.maestro.dev/maestro-cli/maestro-cli-commands-and-options.md (30 Nov 2026).
+- `maestro-runner test` (like `maestro test`) takes one or more flow files or folders (`<flowFiles>...`). A folder runs the flow files at its top level, so `.maestro/subflows/` is not run on its own. Source: https://docs.maestro.dev/maestro-cli/maestro-cli-commands-and-options.md (30 Nov 2026).

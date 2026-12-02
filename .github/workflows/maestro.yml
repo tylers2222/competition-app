@@ -52,9 +52,21 @@ jobs:
       # leaves it alone. This throwaway id is the fallback for a tree that
       # has none, so CI never has to invent one over a real one.
       APP_ID: dev.competition.app.ci
-      MAESTRO_VERSION: 2.12.1
-      # Maestro sends anonymous analytics at each start unless this is set.
-      MAESTRO_CLI_NO_ANALYTICS: "1"
+      # The flows run on maestro-runner, pinned in package.json (no JVM, no
+      # download). Driver devicelab: in the benchmark (maestro-bench runs
+      # 46856069469, 46863217661, 46867454515) it passed the same 10 flows
+      # as Maestro 2.12.1 on every run and was the fastest; wda failed
+      # onboarding-happy-path on every run (it does not escape the
+      # apostrophe in "You're in" in its NSPredicate).
+      MAESTRO_RUNNER_DRIVER: devicelab
+      # Simulators the flows are sharded over. 1: two simulators on this
+      # 3-CPU runner took 11m17s to boot (one takes about 1m20s) and the
+      # second app install timed out after 3 min (run 46856381892).
+      # Above 1 is also unsafe for the data: every flow signs in the one
+      # seeded test user on the one local Supabase, and the shared queue
+      # gives no fixed flow-to-simulator split, so two flows can change the
+      # same rows at once.
+      MAESTRO_RUNNER_SIMULATORS: "1"
       # The bundle inlines whatever EXPO_PUBLIC_* holds. The flows sign in
       # as the seeded test user on a local Supabase started in this job
       # (docs/local-sign-in.md), so the bundle turns the test sign-in on.
@@ -81,23 +93,6 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: tools/test-impact/choose.sh maestro
-
-      # Downloading Maestro takes about 30 s and needs nothing from the
-      # steps below, so it runs in the background. The wait step before the
-      # flows checks that it finished with exit 0.
-      - name: Download Maestro in the background
-        if: steps.impact.outputs.zero != 'true'
-        run: |
-          export BG="$RUNNER_TEMP/bg"; mkdir -p "$BG"; echo "BG=$BG" >> "$GITHUB_ENV"
-          { nohup bash -c '
-            set -euo pipefail
-            date -u +"%T download Maestro $MAESTRO_VERSION"
-            curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
-              "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
-            unzip -q "$RUNNER_TEMP/maestro.zip" -d "$HOME/.maestro-unzip"
-            mv "$HOME/.maestro-unzip/maestro" "$HOME/.maestro"
-            date -u +"%T Maestro ready"
-          ' > "$BG/maestro.log" 2>&1 < /dev/null; echo $? > "$BG/maestro.exit"; } > /dev/null 2>&1 &
 
       - uses: ./.github/actions/setup-deps
         if: steps.impact.outputs.zero != 'true'
@@ -293,31 +288,53 @@ jobs:
       # runners, more than the boot it hid: npm ci and the restores (runs
       # 46244552928, 46329229614), and the bundle, 22 s alone and 3m24s
       # under the boot (runs 46330410820, 46331285922).
-      - name: Boot a simulator
+      # maestro-runner shards the flows over the booted simulators (a shared
+      # queue: each takes the next flow when it is free), so this boots
+      # MAESTRO_RUNNER_SIMULATORS of them, or fewer when fewer flows run.
+      # The first is the simulator master's Maestro ran on (the last iPhone
+      # over every iOS runtime: iPhone 16e, iOS 26.2 on macos-26), so this
+      # step changes only the tool. Extra ones are clones of its device
+      # type and runtime.
+      - name: Boot the simulators
         if: steps.impact.outputs.zero != 'true'
+        env:
+          MODE: ${{ steps.impact.outputs.mode }}
+          RUN: ${{ steps.impact.outputs.run }}
         run: |
-          UDID=$(xcrun simctl list devices available -j \
-            | jq -r '[.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name | test("^iPhone"))] | last | .udid')
-          echo "Simulator: $UDID"; echo "$UDID" > "$BG/udid"
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b > /dev/null
-          date -u +"%T booted" > "$BG/simulator.log"; echo 0 > "$BG/simulator.exit"
-
-      # Wait for the background Maestro download, then install the app with
-      # its fresh bundle.
-      - name: Wait for the simulator and Maestro, then install the app
-        if: steps.impact.outputs.zero != 'true'
-        run: |
-          for job in simulator maestro; do
-            until [ -f "$BG/$job.exit" ]; do sleep 1; done
-            echo "::group::$job (background) log"; cat "$BG/$job.log"; echo "::endgroup::"
-            if [ "$(cat "$BG/$job.exit")" != 0 ]; then echo "::error::$job failed in the background"; exit 1; fi
+          export BG="$RUNNER_TEMP/bg"; mkdir -p "$BG"; echo "BG=$BG" >> "$GITHUB_ENV"
+          if [ "$MODE" = impacted ]; then read -ra NAMES <<< "$RUN"; COUNT=${#NAMES[@]}
+          else COUNT=$(ls .maestro/*.yaml | wc -l | tr -d ' '); fi
+          WANT=$(( COUNT < MAESTRO_RUNNER_SIMULATORS ? COUNT : MAESTRO_RUNNER_SIMULATORS ))
+          # Master's expression; the runtime is the devices key it sits under.
+          read -r FIRST RUNTIME TYPE DEVICE < <(xcrun simctl list devices available -j \
+            | jq -r '[.devices | to_entries[] | select(.key | test("iOS")) | .key as $rt | .value[] | select(.name | test("^iPhone")) | {udid, rt: $rt, type: .deviceTypeIdentifier, name}] | last | "\(.udid) \(.rt) \(.type) \(.name)"')
+          echo "Simulator: $DEVICE ($FIRST), runtime $RUNTIME"
+          UDIDS=("$FIRST")
+          while [ "${#UDIDS[@]}" -lt "$WANT" ]; do
+            UDIDS+=("$(xcrun simctl create "ci-shard-${#UDIDS[@]}" "$TYPE" "$RUNTIME")")
           done
-          UDID=$(cat "$BG/udid")
-          echo "UDID=$UDID" >> "$GITHUB_ENV"
-          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+          echo "Runtime $RUNTIME, $COUNT flows, simulators: ${UDIDS[*]}"
+          for u in "${UDIDS[@]}"; do xcrun simctl boot "$u"; done
+          for u in "${UDIDS[@]}"; do xcrun simctl bootstatus "$u" -b > /dev/null; done
+          (IFS=,; echo "${UDIDS[*]}") > "$BG/udids"
+          date -u +"%T booted ${#UDIDS[@]}" > "$BG/simulator.log"; echo 0 > "$BG/simulator.exit"
+
+      # Installs the app with its fresh bundle on every simulator, so the
+      # canary below can read it. maestro-runner installs the same .app again
+      # from --app-file and keeps a copy for launchApp clearState.
+      - name: Wait for the simulators, then install the app
+        if: steps.impact.outputs.zero != 'true'
+        run: |
+          until [ -f "$BG/simulator.exit" ]; do sleep 1; done
+          echo "::group::simulator log"; cat "$BG/simulator.log"; echo "::endgroup::"
+          if [ "$(cat "$BG/simulator.exit")" != 0 ]; then echo "::error::the simulator boot failed"; exit 1; fi
+          UDIDS=$(cat "$BG/udids")
+          # The canary checks the first simulator; all get the same .app.
+          echo "UDID=${UDIDS%%,*}" >> "$GITHUB_ENV"
+          echo "UDIDS=$UDIDS" >> "$GITHUB_ENV"
           date -u +"%T install start"
-          xcrun simctl install "$UDID" build/*.app
+          IFS=, read -ra LIST <<< "$UDIDS"
+          for u in "${LIST[@]}"; do xcrun simctl install "$u" build/*.app; done
           date -u +"%T install done"
 
       # Stale-bundle canary. Fails when the app installed on the simulator
@@ -384,26 +401,44 @@ jobs:
       - name: Run the Maestro flows
         if: steps.impact.outputs.zero != 'true'
         env:
-          # A restored build reaches this step minutes sooner after the
-          # simulator boots, and the default driver start time ran out once
-          # (run 46228974559). Milliseconds.
-          MAESTRO_DRIVER_STARTUP_TIMEOUT: "180000"
           MODE: ${{ steps.impact.outputs.mode }}
           RUN: ${{ steps.impact.outputs.run }}
+          MAESTRO_RUNNER_NO_UPDATE_CHECK: "1"
+          MAESTRO_RUNNER_NO_TELEMETRY: "1"
+          # A restored build reaches this step minutes sooner after the boot,
+          # and Maestro's default driver start time ran out once (run
+          # 46228974559). maestro-runner's name for it, in seconds.
+          MAESTRO_DRIVER_START_TIMEOUT: "180"
         run: |
-          # No "maestro --version" here: it is a second JVM start (about 25 s,
-          # run 46330410820). The version is the one downloaded above.
-          # Impacted mode lists the flow files; otherwise the whole folder.
-          FLOWS=(.maestro)
+          # Impacted mode lists the flow files; otherwise every flow file in
+          # .maestro (subflows/ holds pieces, not flows).
+          FLOWS=(.maestro/*.yaml)
           if [ "$MODE" = impacted ]; then
             read -ra NAMES <<< "$RUN"
             FLOWS=("${NAMES[@]/#/.maestro/}")
           fi
+          IFS=, read -ra LIST <<< "$UDIDS"
           echo "Flows: ${FLOWS[*]}"
-          maestro --device "$UDID" test "${FLOWS[@]}" \
+          echo "Driver: $MAESTRO_RUNNER_DRIVER, simulators: $UDIDS"
+          npx maestro-runner --version || true
+          APP=$(ls -d build/*.app)
+          date -u +"%T maestro-runner start"
+          npx maestro-runner --platform ios --driver "$MAESTRO_RUNNER_DRIVER" \
+            --device "$UDIDS" --parallel "${#LIST[@]}" --app-file "$APP" \
+            test "${FLOWS[@]}" \
             -e APP_ID="$APP_ID" \
             --test-output-dir maestro-output \
             --format junit --output maestro-output/report.xml
+          date -u +"%T maestro-runner done"
+
+      # One JUnit file at maestro-output/report.xml; fails the job if the
+      # runner wrote none, and lists what it wrote (for the artifact paths).
+      - name: Check the report
+        if: always() && steps.impact.outputs.zero != 'true'
+        run: |
+          find maestro-output -maxdepth 3 | head -50 || true
+          test -s maestro-output/report.xml || { echo "::error::no maestro-output/report.xml"; exit 1; }
+          grep -o '<testsuite [^>]*>' maestro-output/report.xml || true
 
       - name: Local Supabase logs
         if: failure() && steps.impact.outputs.zero != 'true'
@@ -414,7 +449,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: screenshots
-          path: maestro-output/**/*.png
+          # allure-results holds a copy of every PNG; upload each once.
+          path: |
+            maestro-output/**/*.png
+            !maestro-output/**/allure-results/**
           if-no-files-found: warn
           retention-days: 14
 

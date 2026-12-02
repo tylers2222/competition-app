@@ -15,7 +15,7 @@ A property based test of a single function is allowed. It drives the real functi
 One folder per kind of test. The path states what evidence the test gives, so every test picks a kind.
 
 - `tests/integration/` holds tests that run several real units together across a module boundary. This is the default home for a test.
-- `tests/e2e/` holds tests that drive the whole app. Maestro flows are YAML, which oxlint never reads, so this folder also holds the JavaScript harness and helpers for those flows.
+- `tests/e2e/` holds tests that drive the whole app. Maestro flows (`.maestro/`, run in CI by maestro-runner, pinned in `package.json`) are YAML, which oxlint never reads, so this folder also holds the JavaScript harness and helpers for those flows.
 - `tests/property/` holds property based tests. This is the only place a single function is tested on its own, and the path marks that choice.
 - `tests/fuzz/` holds fuzzing harnesses and the code that feeds them a corpus. A fuzz run takes longer than the other kinds and fails differently, so it stays separate.
 - `tests/runtime/` holds runtime verification, which asserts against a running app or device. A startup check and a smoke test against a live build belong here.
