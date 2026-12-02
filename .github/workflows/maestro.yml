@@ -160,8 +160,6 @@ jobs:
           NEEDED=false
           if [ "${{ steps.native-cache.outputs.cache-hit }}" != true ]; then NEEDED=true; fi
           if [ "${{ github.event_name }}" = push ] && [ "${{ steps.master-cas.outputs.cache-hit }}" != true ]; then NEEDED=true; fi
-          # TEMPORARY (ci-speed-cas evidence runs): build on every run.
-          NEEDED=true
           echo "Build the native app: $NEEDED"
           echo "needed=$NEEDED" >> "$GITHUB_OUTPUT"
 
@@ -181,10 +179,7 @@ jobs:
         with:
           path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
           key: ${{ steps.native-key.outputs.cas-key }}
-          # TEMPORARY (ci-speed-cas evidence): this PR's own store first.
-          restore-keys: |
-            ${{ steps.native-key.outputs.cas-key }}-pr${{ github.event.number }}-
-            ${{ steps.native-key.outputs.cas-prefix }}
+          restore-keys: ${{ steps.native-key.outputs.cas-prefix }}
 
       - name: Build a Release app for the iOS Simulator
         if: steps.impact.outputs.zero != 'true' && steps.build.outputs.needed == 'true'
@@ -216,9 +211,6 @@ jobs:
           export EXPO_PROFILE=1
           ls -d ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex 2>/dev/null \
             && du -sh ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex || echo "No compilation cache restored"
-          echo "::group::Compilation cache files before the build"
-          find ~/Library/Developer/Xcode/DerivedData -maxdepth 4 -exec ls -ld {} + 2>/dev/null | head -60 || true
-          echo "::endgroup::"
           START=$SECONDS
           npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
           BUILD_SECONDS=$((SECONDS - START))
@@ -239,27 +231,6 @@ jobs:
           echo "::endgroup::"
           { echo "### Native build"; echo "- Build seconds: $BUILD_SECONDS";
             echo "- Compilation cache: ${HITS:-no note}"; echo "- Compile tasks: $COMPILES"; } >> "$GITHUB_STEP_SUMMARY"
-
-      # TEMPORARY (ci-speed-cas evidence runs): keep the raw build log.
-      - name: Upload the xcodebuild log
-        if: always() && steps.build.outputs.needed == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: xcodebuild-log
-          path: .expo/xcodebuild*.log
-          # .expo is a hidden folder, which upload-artifact skips by default.
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 7
-
-      # TEMPORARY (ci-speed-cas evidence): save this PR's store so its
-      # next run shows a warm build with Swift caching on.
-      - name: Save the compilation cache (evidence PR)
-        if: github.event_name == 'pull_request' && steps.build.outputs.needed == 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
-          key: ${{ steps.native-key.outputs.cas-key }}-pr${{ github.event.number }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # Saved on master only. Each store is about 1.1 GB and the repo's
       # caches are near the 10 GB limit; PRs restore master's store.
