@@ -68,6 +68,16 @@ jobs:
       SUPABASE_EXPERIMENTAL_STACK: "1"
       SUPABASE_TELEMETRY_DISABLED: "1"
       SUPABASE_NO_UPDATE_NOTIFIER: "1"
+      # Expo SDK 58 links its own modules as prebuilt XCFrameworks by
+      # default. Third-party pods it can prebuild (RNScreens, RNReanimated,
+      # RNWorklets, safe-area-context) are downloaded at pod install only
+      # when this is set; EAS Build sets this URL (expo/eas-cli build-tools
+      # src/ios/pod.ts). An artifact exists only for the exact versions SDK
+      # 58 pins (bundledNativeModules), which is why reanimated and worklets
+      # are pinned in package.json. A 404 falls back to building that pod
+      # from source. The native cache keys below name the mode, so empty it
+      # to build every pod from source.
+      EXPO_PRECOMPILED_MODULES_BASE_URL: https://storage.googleapis.com/eas-build-precompiled-modules/
     steps:
       - uses: actions/checkout@v4
         with:
@@ -124,11 +134,15 @@ jobs:
           FINGERPRINT=$(npx @expo/fingerprint fingerprint:generate --platform ios \
             | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0)).hash)')
           XCODE=$(xcodebuild -version | head -1 | tr -cd '[:alnum:].')
-          KEY="maestro-ios-app-$ImageOS-$XCODE-$FINGERPRINT"
+          # Prebuilt and source pods compile different targets, so neither
+          # build's compilation cache counts as warm for the other: the mode
+          # is in the restore-keys prefix too.
+          PODS=$([ -n "$EXPO_PRECOMPILED_MODULES_BASE_URL" ] && echo prebuilt || echo source)
+          KEY="maestro-ios-app-$ImageOS-$XCODE-$PODS-$FINGERPRINT"
           echo "Native cache key: $KEY"
           echo "key=$KEY" >> "$GITHUB_OUTPUT"
-          echo "cas-key=maestro-ios-cas-$ImageOS-$XCODE-$FINGERPRINT" >> "$GITHUB_OUTPUT"
-          echo "cas-prefix=maestro-ios-cas-$ImageOS-$XCODE-" >> "$GITHUB_OUTPUT"
+          echo "cas-key=maestro-ios-cas-$ImageOS-$XCODE-$PODS-$FINGERPRINT" >> "$GITHUB_OUTPUT"
+          echo "cas-prefix=maestro-ios-cas-$ImageOS-$XCODE-$PODS-" >> "$GITHUB_OUTPUT"
 
       - name: Restore the cached native build
         if: steps.impact.outputs.zero != 'true'
@@ -185,16 +199,6 @@ jobs:
 
       - name: Build a Release app for the iOS Simulator
         if: steps.impact.outputs.zero != 'true' && steps.build.outputs.needed == 'true'
-        env:
-          # Expo SDK 58 links its own modules as prebuilt XCFrameworks by
-          # default. Third-party pods it can prebuild (RNScreens,
-          # RNReanimated, RNWorklets, safe-area-context) are downloaded at
-          # pod install only when this is set; EAS Build sets this URL
-          # (expo/eas-cli build-tools src/ios/pod.ts). An artifact exists
-          # only for the exact versions SDK 58 pins (bundledNativeModules),
-          # which is why reanimated and worklets are pinned in package.json.
-          # A 404 falls back to building that pod from source.
-          EXPO_PRECOMPILED_MODULES_BASE_URL: https://storage.googleapis.com/eas-build-precompiled-modules/
         run: |
           # On a master app-cache hit the restored app is replaced by this
           # build of the same fingerprint.
