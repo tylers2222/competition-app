@@ -62,6 +62,10 @@ jobs:
       # Simulators the flows are sharded over. 1: two simulators on this
       # 3-CPU runner took 11m17s to boot (one takes about 1m20s) and the
       # second app install timed out after 3 min (run 46856381892).
+      # Above 1 is also unsafe for the data: every flow signs in the one
+      # seeded test user on the one local Supabase, and the shared queue
+      # gives no fixed flow-to-simulator split, so two flows can change the
+      # same rows at once.
       MAESTRO_RUNNER_SIMULATORS: "1"
       # The bundle inlines whatever EXPO_PUBLIC_* holds. The flows sign in
       # as the seeded test user on a local Supabase started in this job
@@ -287,8 +291,10 @@ jobs:
       # maestro-runner shards the flows over the booted simulators (a shared
       # queue: each takes the next flow when it is free), so this boots
       # MAESTRO_RUNNER_SIMULATORS of them, or fewer when fewer flows run.
-      # Two iPhones of the newest iOS runtime; a second one is created when
-      # the image has only one.
+      # The first is the simulator master's Maestro ran on (the last iPhone
+      # over every iOS runtime: iPhone 16e, iOS 26.2 on macos-26), so this
+      # step changes only the tool. Extra ones are clones of its device
+      # type and runtime.
       - name: Boot the simulators
         if: steps.impact.outputs.zero != 'true'
         env:
@@ -299,14 +305,12 @@ jobs:
           if [ "$MODE" = impacted ]; then read -ra NAMES <<< "$RUN"; COUNT=${#NAMES[@]}
           else COUNT=$(ls .maestro/*.yaml | wc -l | tr -d ' '); fi
           WANT=$(( COUNT < MAESTRO_RUNNER_SIMULATORS ? COUNT : MAESTRO_RUNNER_SIMULATORS ))
-          RUNTIME=$(xcrun simctl list runtimes available -j \
-            | jq -r '[.runtimes[] | select(.platform == "iOS")] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier')
-          # read, not mapfile: the runner's bash may be macOS's 3.2.
-          UDIDS=()
-          while read -r u; do [ -n "$u" ] && UDIDS+=("$u"); done < <(xcrun simctl list devices available -j \
-            | jq -r --arg rt "$RUNTIME" '.devices[$rt][] | select(.name | test("^iPhone")) | .udid' | tail -n "$WANT")
+          # Master's expression; the runtime is the devices key it sits under.
+          read -r FIRST RUNTIME TYPE DEVICE < <(xcrun simctl list devices available -j \
+            | jq -r '[.devices | to_entries[] | select(.key | test("iOS")) | .key as $rt | .value[] | select(.name | test("^iPhone")) | {udid, rt: $rt, type: .deviceTypeIdentifier, name}] | last | "\(.udid) \(.rt) \(.type) \(.name)"')
+          echo "Simulator: $DEVICE ($FIRST), runtime $RUNTIME"
+          UDIDS=("$FIRST")
           while [ "${#UDIDS[@]}" -lt "$WANT" ]; do
-            TYPE=$(xcrun simctl list devices available -j | jq -r --arg u "${UDIDS[0]}" '.devices[][] | select(.udid == $u) | .deviceTypeIdentifier')
             UDIDS+=("$(xcrun simctl create "ci-shard-${#UDIDS[@]}" "$TYPE" "$RUNTIME")")
           done
           echo "Runtime $RUNTIME, $COUNT flows, simulators: ${UDIDS[*]}"
@@ -445,7 +449,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: screenshots
-          path: maestro-output/**/*.png
+          # allure-results holds a copy of every PNG; upload each once.
+          path: |
+            maestro-output/**/*.png
+            !maestro-output/**/allure-results/**
           if-no-files-found: warn
           retention-days: 14
 

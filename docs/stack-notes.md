@@ -28,7 +28,7 @@ Verified facts about the libraries and tools in this app. One heading per librar
 
 ## Maestro flow format
 
-- `takeScreenshot: name` writes `name.png` into the flow's artifact folder under `--test-output-dir`. Source: https://docs.maestro.dev/reference/commands-available/takescreenshot.md (29 Nov 2026).
+- `takeScreenshot: name` under maestro-runner 1.1.31 writes `<test-output-dir>/<timestamp>/assets/flow-NNN/cmd-NNN-name.png`, not `name.png` in the flow's folder (Maestro's layout). The same PNGs are copied into `allure-results/`. Source: artifacts of maestro-ios run 46873232307 (2 Dec 2026).
 - `launchApp.permissions` and `setPermissions` have no `health` option on iOS. Apple's Health sheet must be tapped in the UI. Source: https://docs.maestro.dev/maestro-flows/flow-control-and-logic/permissions.md (29 Nov 2026).
 - `launchApp` takes `clearState: true` and `clearKeychain: true` (iOS) for a fresh-install start. Source: https://docs.maestro.dev/reference/commands-available/launchapp.md (29 Nov 2026).
 
