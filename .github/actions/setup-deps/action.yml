@@ -2,7 +2,8 @@ name: Set up Node and node_modules
 description: >
   Puts the project's dependencies in node_modules. setup-node runs only when
   the runner's Node is not the wanted major version. node_modules itself is
-  cached, keyed on the OS, CPU, the exact Node version and package-lock.json,
+  cached, keyed on the OS, CPU, the exact Node version, package-lock.json and
+  the dependency fields of package.json,
   and npm ci runs only on a cache miss.
 
 inputs:
@@ -33,12 +34,23 @@ runs:
     # node_modules holds compiled addons and absolute paths, so the key has
     # the exact Node version as well as the OS and CPU. No restore-keys: a
     # partial match would still need npm ci, which deletes node_modules first.
+    # The key also hashes package.json's dependency fields. npm ci fails when
+    # they disagree with the lockfile; a key on the lockfile alone would let a
+    # PR that edits a dependency without the lockfile hit and skip that check.
+    # A scripts-only edit leaves this hash unchanged and still hits.
     - name: Make the cache key
       id: key
       shell: bash
       env:
         LOCK: ${{ hashFiles('package-lock.json') }}
-      run: echo "key=node-modules-$RUNNER_OS-$RUNNER_ARCH-node$(node --version)-$LOCK" >> "$GITHUB_OUTPUT"
+      run: |
+        DEPS=$(node -e '
+          const p = require("./package.json");
+          const f = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta", "bundleDependencies", "bundledDependencies", "overrides"];
+          const s = JSON.stringify(f.map((k) => [k, p[k] ?? null]));
+          process.stdout.write(require("crypto").createHash("sha256").update(s).digest("hex").slice(0, 16));
+        ')
+        echo "key=node-modules-$RUNNER_OS-$RUNNER_ARCH-node$(node --version)-$LOCK-$DEPS" >> "$GITHUB_OUTPUT"
 
     - name: Restore node_modules
       id: cache
