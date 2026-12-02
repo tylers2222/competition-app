@@ -52,18 +52,17 @@ jobs:
       # leaves it alone. This throwaway id is the fallback for a tree that
       # has none, so CI never has to invent one over a real one.
       APP_ID: dev.competition.app.ci
-      # Unused since the flows run on maestro-runner; removed with the
-      # download step once the benchmark passes.
-      MAESTRO_VERSION: 2.12.1
-      # maestro-runner (pinned in package.json). The driver is devicelab
-      # (its default) or wda; the integrate task sets it from the benchmark.
+      # The flows run on maestro-runner, pinned in package.json (no JVM, no
+      # download). Driver devicelab: in the benchmark (maestro-bench runs
+      # 46856069469, 46863217661, 46867454515) it passed the same 10 flows
+      # as Maestro 2.12.1 on every run and was the fastest; wda failed
+      # onboarding-happy-path on every run (it does not escape the
+      # apostrophe in "You're in" in its NSPredicate).
       MAESTRO_RUNNER_DRIVER: devicelab
       # Simulators the flows are sharded over. 1: two simulators on this
       # 3-CPU runner took 11m17s to boot (one takes about 1m20s) and the
       # second app install timed out after 3 min (run 46856381892).
       MAESTRO_RUNNER_SIMULATORS: "1"
-      # Maestro sends anonymous analytics at each start unless this is set.
-      MAESTRO_CLI_NO_ANALYTICS: "1"
       # The bundle inlines whatever EXPO_PUBLIC_* holds. The flows sign in
       # as the seeded test user on a local Supabase started in this job
       # (docs/local-sign-in.md), so the bundle turns the test sign-in on.
@@ -90,23 +89,6 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: tools/test-impact/choose.sh maestro
-
-      # Downloading Maestro takes about 30 s and needs nothing from the
-      # steps below, so it runs in the background. The wait step before the
-      # flows checks that it finished with exit 0.
-      - name: Download Maestro in the background
-        if: steps.impact.outputs.zero != 'true'
-        run: |
-          export BG="$RUNNER_TEMP/bg"; mkdir -p "$BG"; echo "BG=$BG" >> "$GITHUB_ENV"
-          { nohup bash -c '
-            set -euo pipefail
-            date -u +"%T download Maestro $MAESTRO_VERSION"
-            curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
-              "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
-            unzip -q "$RUNNER_TEMP/maestro.zip" -d "$HOME/.maestro-unzip"
-            mv "$HOME/.maestro-unzip/maestro" "$HOME/.maestro"
-            date -u +"%T Maestro ready"
-          ' > "$BG/maestro.log" 2>&1 < /dev/null; echo $? > "$BG/maestro.exit"; } > /dev/null 2>&1 &
 
       - uses: ./.github/actions/setup-deps
         if: steps.impact.outputs.zero != 'true'
@@ -313,6 +295,7 @@ jobs:
           MODE: ${{ steps.impact.outputs.mode }}
           RUN: ${{ steps.impact.outputs.run }}
         run: |
+          export BG="$RUNNER_TEMP/bg"; mkdir -p "$BG"; echo "BG=$BG" >> "$GITHUB_ENV"
           if [ "$MODE" = impacted ]; then read -ra NAMES <<< "$RUN"; COUNT=${#NAMES[@]}
           else COUNT=$(ls .maestro/*.yaml | wc -l | tr -d ' '); fi
           WANT=$(( COUNT < MAESTRO_RUNNER_SIMULATORS ? COUNT : MAESTRO_RUNNER_SIMULATORS ))
