@@ -33,10 +33,13 @@ const config = {
     if (source.type !== 'contents' || source.id !== 'packageJson:scripts' || chunk == null) {
       return chunk;
     }
+
     const scripts = JSON.parse(String(chunk));
+
     const kept = Object.fromEntries(
       Object.entries(scripts).filter(([name]) => INSTALL_SCRIPTS.has(name)),
     );
+
     return JSON.stringify(kept);
   },
 };
