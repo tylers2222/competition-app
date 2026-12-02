@@ -8,6 +8,8 @@ type PrimaryProps = {
   disabled?: boolean;
   /** X-6: while the app waits for the server the button spins and cannot be tapped. */
   busy?: boolean;
+  /** For a Maestro flow to find the button. */
+  testID?: string;
 };
 
 /**
@@ -49,11 +51,12 @@ export function PrimaryButton({ label, onPress, disabled, busy }: PrimaryProps) 
  * a night" (J3.3). Same metrics as the yellow one, so the two stack without
  * a jump, and white on grey rather than the one yellow (X-2).
  */
-export function SecondaryButton({ label, onPress, disabled, busy }: PrimaryProps) {
+export function SecondaryButton({ label, onPress, disabled, busy, testID }: PrimaryProps) {
   const inactive = disabled || busy;
 
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: Boolean(inactive), busy: Boolean(busy) }}
