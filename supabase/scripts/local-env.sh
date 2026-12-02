@@ -36,9 +36,9 @@ read_local_env() {
   out=$(supabase_cli status --env 2> /dev/null) \
     || out=$(supabase_cli status -o env 2> /dev/null) \
     || { echo "Local Supabase is not running. Start it with: npm run backend:local" >&2; return 1; }
-  API_URL=$(printf '%s\n' "$out" | sed -n 's/^API_URL="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p')
-  ANON_KEY=$(printf '%s\n' "$out" | sed -n 's/^ANON_KEY="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p')
-  SERVICE_ROLE_KEY=$(printf '%s\n' "$out" | sed -n 's/^SERVICE_ROLE_KEY="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p')
+  # The output is shell assignments (values in quotes); keep only these three.
+  API_URL="" ANON_KEY="" SERVICE_ROLE_KEY=""
+  eval "$(printf '%s\n' "$out" | grep -E '^(API_URL|ANON_KEY|SERVICE_ROLE_KEY)=')"
   if [ -z "$API_URL" ] || [ -z "$ANON_KEY" ] || [ -z "$SERVICE_ROLE_KEY" ]; then
     echo "supabase status gave no API_URL, ANON_KEY or SERVICE_ROLE_KEY" >&2
     return 1
