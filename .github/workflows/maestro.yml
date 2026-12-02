@@ -24,6 +24,7 @@ on:
       - "app.json"
       - "package.json"
       - "package-lock.json"
+      - "fingerprint.config.js"
       - ".maestro/**"
       - ".github/workflows/maestro.yml"
       - "tools/test-impact/**"
@@ -103,7 +104,9 @@ jobs:
       # The native build (pods, React Native, Expo modules: about 24 min) is
       # cached, keyed on a fingerprint of the native inputs only: native
       # dependencies and their versions, the app config and the files it
-      # names, package.json scripts, plus the runner image and Xcode version.
+      # names, the install scripts npm ci runs, plus the runner image and
+      # Xcode version. fingerprint.config.js leaves out what cannot change
+      # the native build: the other package.json scripts and .gitignore.
       # JavaScript under src/ is not an input, so a JS-only change restores
       # the cache. Runs after the bundle-id step, which changes app.json.
       - name: Fingerprint the native inputs
@@ -128,7 +131,9 @@ jobs:
           key: ${{ steps.native-key.outputs.key }}
 
       # A PR restores its compilation cache from master (it cannot read
-      # another PR's), so master keeps a store for its current fingerprint:
+      # another PR's) in "Restore the compilation cache" below; this lookup
+      # only decides whether a master run must build, so a PR skips it.
+      # Master keeps a store for its current fingerprint:
       # a master run builds when the store is missing, even when the app
       # cache hits. lookup-only checks the key without downloading 1+ GB.
       - name: Look up master's compilation cache
