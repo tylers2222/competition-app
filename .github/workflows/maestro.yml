@@ -58,8 +58,10 @@ jobs:
       # maestro-runner (pinned in package.json). The driver is devicelab
       # (its default) or wda; the integrate task sets it from the benchmark.
       MAESTRO_RUNNER_DRIVER: devicelab
-      # Simulators the flows are sharded over (1 turns sharding off).
-      MAESTRO_RUNNER_SIMULATORS: "2"
+      # Simulators the flows are sharded over. 1: two simulators on this
+      # 3-CPU runner took 11m17s to boot (one takes about 1m20s) and the
+      # second app install timed out after 3 min (run 46856381892).
+      MAESTRO_RUNNER_SIMULATORS: "1"
       # Maestro sends anonymous analytics at each start unless this is set.
       MAESTRO_CLI_NO_ANALYTICS: "1"
       # The bundle inlines whatever EXPO_PUBLIC_* holds. The flows sign in
