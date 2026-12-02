@@ -160,6 +160,8 @@ jobs:
           NEEDED=false
           if [ "${{ steps.native-cache.outputs.cache-hit }}" != true ]; then NEEDED=true; fi
           if [ "${{ github.event_name }}" = push ] && [ "${{ steps.master-cas.outputs.cache-hit }}" != true ]; then NEEDED=true; fi
+          # TEMPORARY (ci-speed-cas evidence runs): build on every run.
+          NEEDED=true
           echo "Build the native app: $NEEDED"
           echo "needed=$NEEDED" >> "$GITHUB_OUTPUT"
 
@@ -199,10 +201,39 @@ jobs:
           export SKIP_BUNDLING=1
           ls -d ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex 2>/dev/null \
             && du -sh ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex || echo "No compilation cache restored"
+          echo "::group::Compilation cache files before the build"
+          find ~/Library/Developer/Xcode/DerivedData -maxdepth 4 -exec ls -ld {} + 2>/dev/null | head -60 || true
+          echo "::endgroup::"
+          START=$SECONDS
           npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
+          BUILD_SECONDS=$((SECONDS - START))
           echo "::group::Compilation cache after the build"
           find ~/Library/Developer/Xcode/DerivedData ios/build -maxdepth 3 -iname '*CompilationCache*' -exec du -sh {} + 2>/dev/null || true
           echo "::endgroup::"
+          # expo run:ios formats the output and hides Xcode's cache notes;
+          # it writes the raw xcodebuild output to .expo/xcodebuild.log.
+          # Xcode prints "N hits / M cacheable tasks (P%)" per build.
+          LOG=.expo/xcodebuild.log
+          HITS=$(grep -E 'cacheable tasks' "$LOG" | tail -1 || true)
+          COMPILES=$(grep -cE '^(CompileC|SwiftCompile|SwiftDriverJobDiscovery) ' "$LOG" || true)
+          echo "Build seconds: $BUILD_SECONDS"
+          echo "Compilation cache: ${HITS:-no hit/miss note in the xcodebuild log}"
+          echo "Compile tasks in the log: $COMPILES"
+          echo "::group::Cache lines in the xcodebuild log"
+          grep -iE 'cacheable|compilation cach|cas |llvmcas|cache (hit|miss)' "$LOG" | sort | uniq -c | sort -rn | head -40 || true
+          echo "::endgroup::"
+          { echo "### Native build"; echo "- Build seconds: $BUILD_SECONDS";
+            echo "- Compilation cache: ${HITS:-no note}"; echo "- Compile tasks: $COMPILES"; } >> "$GITHUB_STEP_SUMMARY"
+
+      # TEMPORARY (ci-speed-cas evidence runs): keep the raw build log.
+      - name: Upload the xcodebuild log
+        if: always() && steps.build.outputs.needed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: .expo/xcodebuild*.log
+          if-no-files-found: warn
+          retention-days: 7
 
       # Saved on master only. Each store is about 1.1 GB and the repo's
       # caches are near the 10 GB limit; PRs restore master's store.
