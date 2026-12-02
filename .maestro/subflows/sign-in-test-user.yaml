@@ -9,8 +9,7 @@ appId: ${APP_ID}
     timeout: 20000
 - tapOn:
     id: "test-sign-in-button"
-# Screen 1 goes once the session is saved and the launch table sends the
-# person on. The first request wakes the local auth service, hence the wait.
-- extendedWaitUntil:
-    notVisible: "Compete on Anything"
-    timeout: 30000
+# The caller then waits for the screen the launch table sends this person
+# to (for the seeded user, screen 2). Screen 1 cannot be waited out by its
+# text: after sign-in it stays in the view hierarchy under the next screen
+# (run 46840478837), so Maestro still finds "Compete on Anything" there.

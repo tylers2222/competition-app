@@ -14,9 +14,12 @@ tags:
 
 # Screen 2: the seeded invitation. Join with an incomplete profile opens the
 # questions (S2-4).
+# The wait covers the sign-in call too; a failed sign-in leaves screen 1
+# with its error message, and this wait fails.
 - extendedWaitUntil:
     visible: "Invitations"
-    timeout: 20000
+    timeout: 30000
+- assertVisible: "Local Test Crew"
 - takeScreenshot: 02-invitations
 - tapOn: "Join"
 
