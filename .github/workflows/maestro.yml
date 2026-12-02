@@ -90,13 +90,7 @@ jobs:
             date -u +"%T Maestro ready"
           ' > "$BG/maestro.log" 2>&1 < /dev/null; echo $? > "$BG/maestro.exit"; } > /dev/null 2>&1 &
 
-      - uses: actions/setup-node@v4
-        if: steps.impact.outputs.zero != 'true'
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
+      - uses: ./.github/actions/setup-deps
         if: steps.impact.outputs.zero != 'true'
 
       - name: Set the CI bundle id

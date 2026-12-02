@@ -1,0 +1,70 @@
+name: Set up Node and node_modules
+description: >
+  Puts the project's dependencies in node_modules. setup-node runs only when
+  the runner's Node is not the wanted major version. node_modules itself is
+  cached, keyed on the OS, CPU, the exact Node version and package-lock.json,
+  and npm ci runs only on a cache miss.
+
+inputs:
+  node-version:
+    description: Node major version the jobs need.
+    default: "22"
+
+runs:
+  using: composite
+  steps:
+    - name: Check the runner's Node
+      id: have
+      shell: bash
+      env:
+        WANT: ${{ inputs.node-version }}
+      run: |
+        HAVE=$(node --version 2>/dev/null || echo none)
+        echo "Runner Node: $HAVE, wanted: $WANT.x"
+        if [ "${HAVE%%.*}" = "v$WANT" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+
+    # No `cache: npm`: on a node_modules hit the npm download cache is never
+    # read, and on a miss npm ci downloads what it needs.
+    - uses: actions/setup-node@v5
+      if: steps.have.outputs.ok != 'true'
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    # node_modules holds compiled addons and absolute paths, so the key has
+    # the exact Node version as well as the OS and CPU. No restore-keys: a
+    # partial match would still need npm ci, which deletes node_modules first.
+    - name: Make the cache key
+      id: key
+      shell: bash
+      env:
+        LOCK: ${{ hashFiles('package-lock.json') }}
+      run: echo "key=node-modules-$RUNNER_OS-$RUNNER_ARCH-node$(node --version)-$LOCK" >> "$GITHUB_OUTPUT"
+
+    - name: Restore node_modules
+      id: cache
+      uses: actions/cache/restore@v5
+      with:
+        path: node_modules
+        key: ${{ steps.key.outputs.key }}
+
+    - name: npm ci (cache miss only)
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci
+
+    # Saved right after the install, so a later failing step still leaves it.
+    # Only a miss saves: a PR that keeps master's lockfile reads master's
+    # cache and adds nothing to the repo's 10 GB.
+    - name: Save node_modules
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: node_modules
+        key: ${{ steps.key.outputs.key }}
+
+    - name: Report
+      shell: bash
+      env:
+        HIT: ${{ steps.cache.outputs.cache-hit == 'true' }}
+        KEY: ${{ steps.key.outputs.key }}
+      run: echo "node_modules from cache=$HIT, key $KEY"
