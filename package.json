@@ -32,6 +32,7 @@
     "@types/pg": "^8.15.5",
     "@types/react": "~19.3.0",
     "fast-check": "^4.3.0",
+    "maestro-runner": "1.1.31",
     "oxlint": "1.78.0",
     "pg": "^8.16.3",
     "typescript": "~6.0.3",
