@@ -201,11 +201,14 @@ jobs:
           # xcodebuild, and Xcode gives every build setting to its script
           # phases. A Simulator app for the flows needs no dSYM (about 35 s,
           # and dsymutil cannot read cached objects' debug info anyway).
+          # A generic-Simulator Release build makes arm64 and x86_64 slices
+          # of every target (503 clang compiles and scans each, run
+          # 46862466265); the runner and its simulator are arm64 only.
           printf '%s\n' \
             'COMPILATION_CACHE_ENABLE_CACHING = YES' \
             'CLANG_ENABLE_COMPILE_CACHE = YES' \
             'SWIFT_ENABLE_COMPILE_CACHE = YES' \
-            'SWIFT_ENABLE_EXPLICIT_MODULES = YES' \
+            'ARCHS = arm64' \
             'SKIP_BUNDLING = 1' \
             'DEBUG_INFORMATION_FORMAT = dwarf' > "$XCCONFIG"
           export XCODE_XCCONFIG_FILE="$XCCONFIG"
