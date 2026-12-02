@@ -1,0 +1,15 @@
+# Signs in the seeded test user from screen 1 (docs/local-sign-in.md).
+# Needs a build with EXPO_PUBLIC_TEST_SIGN_IN=1 against the local Supabase,
+# with the test user seeded (npm run backend:seed-test-user).
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: "test-sign-in-button"
+    timeout: 20000
+- tapOn:
+    id: "test-sign-in-button"
+# The caller then waits for the screen the launch table sends this person
+# to (for the seeded user, screen 2). Screen 1 cannot be waited out by its
+# text: after sign-in it stays in the view hierarchy under the next screen
+# (run 46840478837), so Maestro still finds "Compete on Anything" there.

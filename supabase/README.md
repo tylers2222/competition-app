@@ -387,6 +387,41 @@ a result, a debt, an outcome or another player's vote (B-11, B-12, B-13).
   are granted to `service_role` as well, so a job or a test can run one on its
   own.
 
+## Sign in as the test user on the simulator
+
+A simulator build cannot use Sign in with Apple. A build with
+`EXPO_PUBLIC_TEST_SIGN_IN=1` shows a "Sign in as test user" button that signs
+in a seeded user on a local Supabase (`docs/local-sign-in.md`). Store and
+production builds never set the flag.
+
+On a Mac with Apple silicon and macOS 14 or later (no Docker needed):
+
+```sh
+npm run backend:local
+```
+
+It starts the local Supabase with the native runtime, applies the migrations,
+makes the test user as a brand-new person with one open invitation (to
+"Local Test Crew", from Sam), and prints the three values for the
+build. Run it again for a fresh test user (`npm run backend:seed-test-user`
+does only that part). To use Docker instead, start it with
+`SUPABASE_EXPERIMENTAL_STACK=0 npm run backend:local`.
+
+Then build and open the app on the simulator, with the anon key it printed:
+
+```sh
+EXPO_PUBLIC_TEST_SIGN_IN=1 \
+EXPO_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321 \
+EXPO_PUBLIC_SUPABASE_ANON_KEY=<ANON_KEY from npm run backend:local> \
+npx expo run:ios --configuration Release
+```
+
+The simulator shares the Mac's network, so `127.0.0.1` reaches the local
+Supabase. Stop it with `SUPABASE_EXPERIMENTAL_STACK=1 npx supabase@3.5.0 stop`.
+A stack that was already running keeps the settings it started with, so after
+pulling a change to `start-local.sh`, stop it and run `npm run backend:local`
+again.
+
 ## verify/ is a local harness
 
 `supabase/verify/` is a test fixture. It must never be applied to a Supabase

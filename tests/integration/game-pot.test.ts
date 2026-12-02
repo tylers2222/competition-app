@@ -559,16 +559,19 @@ describe('E-3: when games repeat', () => {
     expect(next).not.toBeNull();
     expect(next!.buy_in_cents).toBe(1500);
 
-    const [previous] = await sql<{ starts_at: string; ends_at: string }>(
-      'select starts_at::text as starts_at, ends_at::text as ends_at from public.games where id = $1::uuid',
-      [game.gameId],
+    // It starts where the one before it ended, and runs for the same length.
+    // Compared in Postgres: timestamptz keeps microseconds, and a JS Date
+    // truncates each end to milliseconds, so lengths measured in JS could
+    // differ by 1 ms when the database's are equal.
+    const [check] = await sql<{ starts_at_end: boolean; same_length: boolean }>(
+      `select n.starts_at = p.ends_at as starts_at_end,
+              n.ends_at - n.starts_at = p.ends_at - p.starts_at as same_length
+         from public.games p, public.games n
+        where p.id = $1::uuid and n.id = $2::uuid`,
+      [game.gameId, next!.id],
     );
 
-    // It starts where the one before it ended, and runs for the same length.
-    expect(new Date(next!.starts_at).getTime()).toBe(new Date(previous!.ends_at).getTime());
-    expect(new Date(next!.ends_at).getTime() - new Date(next!.starts_at).getTime()).toBe(
-      new Date(previous!.ends_at).getTime() - new Date(previous!.starts_at).getTime(),
-    );
+    expect(check).toEqual({ starts_at_end: true, same_length: true });
 
     // start_game has run on it: it has dates and every player's targets.
     expect(next!.first_day).not.toBeNull();

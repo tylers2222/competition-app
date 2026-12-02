@@ -46,7 +46,9 @@
     "lint": "oxlint",
     "prepare": "git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git config core.hooksPath .githooks || true",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "backend:local": "bash supabase/scripts/start-local.sh",
+    "backend:seed-test-user": "bash supabase/scripts/seed-test-user.sh"
   },
   "private": true
 }

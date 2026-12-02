@@ -69,7 +69,6 @@ const NOT_RUN_BY = {
     lint: 'lint config, which the Lint job checks',
   },
   maestro: {
-    database: 'the database: the flows reach no backend (placeholder Supabase URL)',
     test: 'a Vitest file, which no flow runs',
     docs: 'docs, which the app does not ship',
     lint: 'lint config, which the Lint job checks',
@@ -285,6 +284,12 @@ function maestroImpact(files) {
   const forced = [forcedFull(files), unmapped.length ? `${unmapped.join(', ')} not in ${MAP_FILE}` : undefined].filter(Boolean).join('; ');
 
   if (forced) return { mode: 'full', reason: forced };
+
+  // onboarding-happy-path signs in against the local Supabase, which runs the
+  // migrations and the seed in supabase/, and no map links SQL to a flow.
+  const database = files.filter((file) => kindOf(file) === 'database');
+
+  if (database.length) return { mode: 'full', reason: `${database.join(', ')} changed: the flows run against the local Supabase, so every flow runs` };
 
   const why = new Map();
   const add = (flow, cause) => why.set(flow, [...(why.get(flow) || []), cause]);

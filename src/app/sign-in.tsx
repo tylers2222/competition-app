@@ -5,9 +5,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SecondaryButton } from '@/components/Buttons';
 import * as backend from '@/lib/backend';
 import { MESSAGES } from '@/lib/errors';
 import { useFirstRun } from '@/lib/first-run-state';
+import { TEST_SIGN_IN } from '@/lib/test-sign-in';
 import { GUTTER, color, space, text } from '@/theme/tokens';
 
 /**
@@ -52,6 +54,23 @@ export default function SignIn() {
       router.replace('/');
     } catch {
       // S1-8: one message for no connection, an Apple error or a server error.
+      setError(MESSAGES.signInFailed);
+    } finally {
+      setBusy(false);
+    }
+  }, [refresh]);
+
+  // Test builds only (docs/local-sign-in.md): the seeded local user, then the
+  // same way on as Apple's, with the same one message on failure.
+  const onTestPress = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+
+    try {
+      await backend.signInAsTestUser();
+      await refresh();
+      router.replace('/');
+    } catch {
       setError(MESSAGES.signInFailed);
     } finally {
       setBusy(false);
@@ -107,6 +126,15 @@ export default function SignIn() {
           ) : (
             <Text style={styles.error}>Sign in with Apple is not available on this device.</Text>
           )}
+
+          {TEST_SIGN_IN ? (
+            <SecondaryButton
+              label={TEST_SIGN_IN.label}
+              testID={TEST_SIGN_IN.testID}
+              busy={busy}
+              onPress={() => void onTestPress()}
+            />
+          ) : null}
 
           <View style={{ height: insets.bottom + space.x3 }} />
         </View>
