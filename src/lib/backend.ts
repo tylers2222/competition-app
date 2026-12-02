@@ -193,6 +193,16 @@ export async function signInWithApple(): Promise<{ cancelled: boolean }> {
 }
 
 /**
+ * Test-only sign-in: the seeded local user, by email and password. Contract:
+ * docs/local-sign-in.md. The body stays behind
+ * `process.env.EXPO_PUBLIC_TEST_SIGN_IN === '1'` (and reads TEST_SIGN_IN from
+ * src/lib/test-sign-in.ts), so it is dead code in a production build.
+ */
+export async function signInAsTestUser(): Promise<void> {
+  throw new Error('not implemented');
+}
+
+/**
  * S1-11: Sign in with Apple can be revoked in iPhone Settings. Apple reports
  * that against the Apple user id, which is the subject of the Apple identity
  * on the Supabase account.
