@@ -191,14 +191,22 @@ jobs:
           rm -rf build
           # xcodebuild applies this file on top of every target's settings.
           XCCONFIG="$RUNNER_TEMP/compile-cache.xcconfig"
+          # The bundle the Xcode phase would embed is replaced by the fresh
+          # one below on every run, so the build skips making it. It is a
+          # build setting, not an env var: for a Release Simulator build
+          # expo run:ios drops SKIP_BUNDLING from the env it passes to
+          # xcodebuild, and Xcode gives every build setting to its script
+          # phases. A Simulator app for the flows needs no dSYM (about 35 s,
+          # and dsymutil cannot read cached objects' debug info anyway).
           printf '%s\n' \
             'COMPILATION_CACHE_ENABLE_CACHING = YES' \
             'CLANG_ENABLE_COMPILE_CACHE = YES' \
-            'SWIFT_ENABLE_COMPILE_CACHE = YES' > "$XCCONFIG"
+            'SWIFT_ENABLE_COMPILE_CACHE = YES' \
+            'SKIP_BUNDLING = 1' \
+            'DEBUG_INFORMATION_FORMAT = dwarf' > "$XCCONFIG"
           export XCODE_XCCONFIG_FILE="$XCCONFIG"
-          # The bundle the Xcode phase would embed is replaced by the fresh
-          # one below on every run, so the build skips making it (about 30 s).
-          export SKIP_BUNDLING=1
+          # Makes expo run:ios pass -showBuildTimingSummary to xcodebuild.
+          export EXPO_PROFILE=1
           ls -d ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex 2>/dev/null \
             && du -sh ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex || echo "No compilation cache restored"
           echo "::group::Compilation cache files before the build"
@@ -219,8 +227,8 @@ jobs:
           echo "Build seconds: $BUILD_SECONDS"
           echo "Compilation cache: ${HITS:-no hit/miss note in the xcodebuild log}"
           echo "Compile tasks in the log: $COMPILES"
-          echo "::group::Cache lines in the xcodebuild log"
-          grep -iE 'cacheable|compilation cach|cas |llvmcas|cache (hit|miss)' "$LOG" | sort | uniq -c | sort -rn | head -40 || true
+          echo "::group::Build timing summary"
+          sed -n '/Build Timing Summary/,$p' "$LOG" | head -60 || true
           echo "::endgroup::"
           { echo "### Native build"; echo "- Build seconds: $BUILD_SECONDS";
             echo "- Compilation cache: ${HITS:-no note}"; echo "- Compile tasks: $COMPILES"; } >> "$GITHUB_STEP_SUMMARY"
@@ -232,6 +240,8 @@ jobs:
         with:
           name: xcodebuild-log
           path: .expo/xcodebuild*.log
+          # .expo is a hidden folder, which upload-artifact skips by default.
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
 
