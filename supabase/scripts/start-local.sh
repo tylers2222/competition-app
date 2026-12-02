@@ -18,7 +18,11 @@ else
   EXCLUDE=studio,mail,realtime,functions,analytics,pooler
   start=$(date +%s)
   if [ "$SUPABASE_EXPERIMENTAL_STACK" = 1 ]; then
-    supabase_cli start --runtime native --exclude "$EXCLUDE"
+    # --eager starts every service now and turns off idle stops. Without it
+    # a service idle for 60 s stops, and the next request waits for it to
+    # start again: the app's first sign-in waited 32 s for auth (run
+    # 46835575370), longer than the flow waits.
+    supabase_cli start --runtime native --eager --exclude "$EXCLUDE"
   else
     supabase_cli start --exclude "$EXCLUDE"
   fi

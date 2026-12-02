@@ -401,7 +401,8 @@ npm run backend:local
 ```
 
 It starts the local Supabase with the native runtime, applies the migrations,
-makes the test user as a brand-new person, and prints the three values for the
+makes the test user as a brand-new person with one open invitation (to
+"Local Test Crew", from Sam), and prints the three values for the
 build. Run it again for a fresh test user (`npm run backend:seed-test-user`
 does only that part). To use Docker instead, start it with
 `SUPABASE_EXPERIMENTAL_STACK=0 npm run backend:local`.
@@ -417,6 +418,9 @@ npx expo run:ios --configuration Release
 
 The simulator shares the Mac's network, so `127.0.0.1` reaches the local
 Supabase. Stop it with `SUPABASE_EXPERIMENTAL_STACK=1 npx supabase@3.5.0 stop`.
+A stack that was already running keeps the settings it started with, so after
+pulling a change to `start-local.sh`, stop it and run `npm run backend:local`
+again.
 
 ## verify/ is a local harness
 
