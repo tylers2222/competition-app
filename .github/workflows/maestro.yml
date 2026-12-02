@@ -181,7 +181,10 @@ jobs:
         with:
           path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
           key: ${{ steps.native-key.outputs.cas-key }}
-          restore-keys: ${{ steps.native-key.outputs.cas-prefix }}
+          # TEMPORARY (ci-speed-cas evidence): this PR's own store first.
+          restore-keys: |
+            ${{ steps.native-key.outputs.cas-key }}-pr${{ github.event.number }}-
+            ${{ steps.native-key.outputs.cas-prefix }}
 
       - name: Build a Release app for the iOS Simulator
         if: steps.impact.outputs.zero != 'true' && steps.build.outputs.needed == 'true'
@@ -202,6 +205,7 @@ jobs:
             'COMPILATION_CACHE_ENABLE_CACHING = YES' \
             'CLANG_ENABLE_COMPILE_CACHE = YES' \
             'SWIFT_ENABLE_COMPILE_CACHE = YES' \
+            'SWIFT_ENABLE_EXPLICIT_MODULES = YES' \
             'SKIP_BUNDLING = 1' \
             'DEBUG_INFORMATION_FORMAT = dwarf' > "$XCCONFIG"
           export XCODE_XCCONFIG_FILE="$XCCONFIG"
@@ -244,6 +248,15 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
+
+      # TEMPORARY (ci-speed-cas evidence): save this PR's store so its
+      # next run shows a warm build with Swift caching on.
+      - name: Save the compilation cache (evidence PR)
+        if: github.event_name == 'pull_request' && steps.build.outputs.needed == 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
+          key: ${{ steps.native-key.outputs.cas-key }}-pr${{ github.event.number }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # Saved on master only. Each store is about 1.1 GB and the repo's
       # caches are near the 10 GB limit; PRs restore master's store.
