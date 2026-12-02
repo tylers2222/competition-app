@@ -50,6 +50,21 @@ jobs:
 
       - run: npx expo export --platform ios
 
+      # local-sign-in (docs/local-sign-in.md): the export above is a production
+      # bundle made without EXPO_PUBLIC_TEST_SIGN_IN, so the test sign-in must
+      # be compiled out of it.
+      - name: No test sign-in in the production bundle
+        run: node tools/bundle-check/no-test-sign-in.mjs dist
+
+      # And the other way, so the check above cannot pass by looking in the
+      # wrong place: a bundle made with the flag must hold all of it.
+      - name: Test sign-in in the flag-on bundle
+        env:
+          EXPO_PUBLIC_TEST_SIGN_IN: "1"
+        run: |
+          npx expo export --platform ios --output-dir dist-test-sign-in --clear
+          node tools/bundle-check/no-test-sign-in.mjs dist-test-sign-in --expect-present
+
   # The rules live in the database, so they are checked against a real one.
   # A pull request runs only the test files its changes reach through the
   # import graph (tools/test-impact/impact.mjs, which says why in the job

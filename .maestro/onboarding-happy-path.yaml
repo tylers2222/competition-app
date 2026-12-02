@@ -7,7 +7,79 @@ tags:
 # The launch table sends a signed-out person to screen 1 (S1-1).
 - assertVisible: "Compete on Anything"
 - takeScreenshot: 01-sign-in
-# Still waiting on a sign-in test hook: sign in (needs a test hook, the CI
-# simulator has no Apple Account), invitations, birth year, sex, weight,
-# goal, photo, Health (tap "Allow" on Apple's Health sheet), in the crew.
-# One takeScreenshot after each screen.
+
+# The test sign-in (docs/local-sign-in.md). The seeded user has a first name
+# and one open invitation, so the launch table sends them to screen 2.
+- runFlow: subflows/sign-in-test-user.yaml
+
+# Screen 2: the seeded invitation. Join with an incomplete profile opens the
+# questions (S2-4).
+# The wait covers the sign-in call too; a failed sign-in leaves screen 1
+# with its error message, and this wait fails.
+- extendedWaitUntil:
+    visible: "Invitations"
+    timeout: 30000
+- assertVisible: "Local Test Crew"
+- takeScreenshot: 02-invitations
+- tapOn: "Join"
+
+# Screen 3: the wheel starts on this year minus 30, so Continue is enabled.
+- extendedWaitUntil:
+    visible: "Sets your targets. Only you see it."
+    timeout: 10000
+- takeScreenshot: 03-birth-year
+- tapOn: "Continue"
+
+# Screen 4: Continue is disabled until a sex is chosen.
+- extendedWaitUntil:
+    visible: "Targets differ by sex."
+    timeout: 10000
+- tapOn: "Female"
+- takeScreenshot: 04-sex
+- tapOn: "Continue"
+
+# Screen 5: the default weight is a valid answer.
+- extendedWaitUntil:
+    visible: "Sets your food target."
+    timeout: 10000
+- takeScreenshot: 05-weight
+- tapOn: "Continue"
+
+# Screen 6: Continue saves the answers and joins the crew in one call.
+- extendedWaitUntil:
+    visible: "What's your goal\\?"
+    timeout: 10000
+# A Choice row is one element labelled "<label>. <caption>" (Choice.tsx).
+- tapOn: "Cutting\\. Lose fat"
+- takeScreenshot: 06-goal
+- tapOn: "Continue"
+
+# Screen P: the simulator has no camera, so the flow skips the photo (SP-7).
+- extendedWaitUntil:
+    visible: "Add a selfie"
+    timeout: 20000
+- takeScreenshot: 07-photo
+- tapOn: "Not now"
+
+# Screen 7: Continue opens Apple's Health sheet (S7-2).
+- extendedWaitUntil:
+    visible: "Skip the logging"
+    timeout: 20000
+- takeScreenshot: 08-health
+- tapOn: "Continue"
+# Apple's sheet. "Turn On All" is there when the sheet lists the types;
+# "Allow" closes it.
+- extendedWaitUntil:
+    visible: "Allow"
+    timeout: 20000
+- tapOn:
+    text: "Turn On All"
+    optional: true
+- tapOn: "Allow"
+
+# Screen 8: in the crew.
+- extendedWaitUntil:
+    visible: "You're in.*"
+    timeout: 20000
+- assertVisible: "Go to the board"
+- takeScreenshot: 09-in-the-crew

@@ -3,7 +3,7 @@
     "Which screens each Maestro flow goes through. tools/test-impact/impact.mjs reads it on pull requests.",
     "A changed file under src/ or assets/ runs every flow with a screen here that is the file or imports it, directly or through other files.",
     "Every flow launches a fresh install, which opens src/app/index.tsx and lands on src/app/sign-in.tsx, so both are in every flow.",
-    "The other screens are the ones each flow's comments plan to reach once the sign-in test hook lands.",
+    "onboarding-happy-path.yaml signs in through .maestro/subflows/sign-in-test-user.yaml and reaches every screen listed for it. The other flows list the screens their comments plan to reach once they use the same sign-in.",
     "A screen in no flow, a flow in .maestro/ that is not here, or an edit to this file runs every flow."
   ],
   "flows": {

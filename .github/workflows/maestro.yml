@@ -26,6 +26,7 @@ on:
       - "package-lock.json"
       - "fingerprint.config.js"
       - ".maestro/**"
+      - "supabase/**"
       - ".github/workflows/maestro.yml"
       - "tools/test-impact/**"
   schedule:
@@ -54,12 +55,19 @@ jobs:
       MAESTRO_VERSION: 2.12.1
       # Maestro sends anonymous analytics at each start unless this is set.
       MAESTRO_CLI_NO_ANALYTICS: "1"
-      # The bundle inlines whatever EXPO_PUBLIC_* holds, and the app reads
-      # them at startup, so the build needs values. Sign-in and every call
-      # are tapped on the simulator, which reaches no project: these are
-      # placeholders and reach nothing.
-      EXPO_PUBLIC_SUPABASE_URL: https://simulator-check.invalid
-      EXPO_PUBLIC_SUPABASE_ANON_KEY: simulator-check
+      # The bundle inlines whatever EXPO_PUBLIC_* holds. The flows sign in
+      # as the seeded test user on a local Supabase started in this job
+      # (docs/local-sign-in.md), so the bundle turns the test sign-in on.
+      # The start step below adds EXPO_PUBLIC_SUPABASE_URL and
+      # EXPO_PUBLIC_SUPABASE_ANON_KEY from the local stack.
+      EXPO_PUBLIC_TEST_SIGN_IN: "1"
+      # The Supabase CLI the native runtime was proved with (run
+      # 46830737435). The native runtime needs no Docker, which cannot run
+      # on this runner; it ships behind the experimental stack flag.
+      SUPABASE_CLI_VERSION: 3.5.0
+      SUPABASE_EXPERIMENTAL_STACK: "1"
+      SUPABASE_TELEMETRY_DISABLED: "1"
+      SUPABASE_NO_UPDATE_NOTIFIER: "1"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -222,6 +230,33 @@ jobs:
           path: build
           key: ${{ steps.native-key.outputs.key }}
 
+      # Local Supabase (database, auth, REST, storage) with the migrations
+      # applied and the test user seeded. It runs here, in the foreground,
+      # after the native build and before the bundle that needs its address
+      # and key: work in the background slows the steps it overlaps on these
+      # 3-CPU runners (see the simulator boot below), and the start took
+      # 18-31 s cold. The bundle and the flows then reach it on 127.0.0.1,
+      # which the simulator shares with the runner.
+      - uses: supabase/setup-cli@v1
+        if: steps.impact.outputs.zero != 'true'
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      - name: Start local Supabase and seed the test user
+        if: steps.impact.outputs.zero != 'true'
+        run: |
+          bash supabase/scripts/start-local.sh
+          . supabase/scripts/local-env.sh
+          read_local_env
+          # Local development values, masked like the Tests job does.
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          {
+            echo "EXPO_PUBLIC_SUPABASE_URL=$API_URL"
+            echo "EXPO_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY"
+          } >> "$GITHUB_ENV"
+          echo "Bundle points at $API_URL"
+
       # A Release .app embeds its JS bundle, so a restored app would run the
       # screens of the commit that built it. Every run bundles the current
       # code the way the Xcode build phase does (Hermes bytecode, main.jsbundle
@@ -337,6 +372,21 @@ jobs:
           console.log(`OK: ${inMap.size} files under src/ in the installed bundle match commit ${process.env.GITHUB_SHA}`);
           JS
 
+      # The backend is still up and the user the flows sign in as works, so
+      # a failing flow is not a dead backend.
+      - name: Sign in as the test user with curl
+        if: steps.impact.outputs.zero != 'true'
+        run: |
+          set -euo pipefail
+          body='{"email":"test-user@local-sign-in.test","password":"local-sign-in-test-password"}'
+          curl -fsS -X POST "$EXPO_PUBLIC_SUPABASE_URL/auth/v1/token?grant_type=password" \
+            -H "apikey: $EXPO_PUBLIC_SUPABASE_ANON_KEY" -H "Content-Type: application/json" \
+            -d "$body" > "$RUNNER_TEMP/session.json"
+          jq -e '.access_token | length > 0' "$RUNNER_TEMP/session.json" > /dev/null \
+            || { echo "::error::The test user's sign-in gave no session token"; exit 1; }
+          jq '{signed_in: .user.email, user_id: .user.id, token_type, expires_in}' "$RUNNER_TEMP/session.json"
+          rm -f "$RUNNER_TEMP/session.json"
+
       - name: Run the Maestro flows
         if: steps.impact.outputs.zero != 'true'
         env:
@@ -360,6 +410,10 @@ jobs:
             -e APP_ID="$APP_ID" \
             --test-output-dir maestro-output \
             --format junit --output maestro-output/report.xml
+
+      - name: Local Supabase logs
+        if: failure() && steps.impact.outputs.zero != 'true'
+        run: supabase stack logs || supabase status || true
 
       - name: Upload screenshots
         if: always() && steps.impact.outputs.zero != 'true'
