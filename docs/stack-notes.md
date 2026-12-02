@@ -98,6 +98,17 @@ Read from the published package (`lib/typescript/**`, `ios/*.swift`) for `@kings
 - Swift compile caching stays off for ReactNativeHealthkit, ReactNativeHealthkitCore and NitroModules ("swift compiler caching requires explicit module build"); setting `SWIFT_ENABLE_EXPLICIT_MODULES = YES` in the same xcconfig builds fine but does not change that. Source: runs 46339606840, 46341871435 (30 Nov 2026).
 - Caching `~/Library/Caches/CocoaPods` cuts pod downloads 77 s to 27 s, but restore + save cost about the same, so the Maestro job does not use it. Source: run 46341871435 (30 Nov 2026).
 
+## Expo precompiled modules (SDK 58, expo-modules-autolinking 58.1.0)
+
+- On iOS, Expo's own modules link as prebuilt XCFrameworks by default since SDK 56 (`expo-build-properties` `ios.usePrecompiledModules`, default `true`, sets `EXPO_USE_PRECOMPILED_MODULES=1` for `pod install`). Opt a package out with `expo.autolinking.ios.buildFromSource` in package.json; reanimated and worklets must be opted out together. Source: https://docs.expo.dev/guides/prebuilt-expo-modules/ (2 Dec 2026).
+- Third-party pods Expo can prebuild are listed in `expo-modules-autolinking/external-configs/ios/`: react-native-screens, react-native-safe-area-context, react-native-reanimated, react-native-worklets, react-native-svg, @shopify/*, @react-native-async-storage. Not react-native-gesture-handler. Outside EAS Build they are downloaded only when `EXPO_PRECOMPILED_MODULES_BASE_URL` is set; EAS sets `https://storage.googleapis.com/eas-build-precompiled-modules/` (expo/eas-cli `packages/build-tools/src/ios/pod.ts`). Without it the pod install log says `[Expo-precompiled] RNScreens: building from source (prebuilt tarball not found)`. A 404 falls back to source. Source: `scripts/ios/precompiled_modules.rb` `resolve_prebuilt_tarball` (2 Dec 2026).
+- The bucket path is `<npm package>/output/<version>/<RN version>/<hermes version>/<debug|release>/xcframeworks/<Product>.tar.gz`. For RN 0.88.1 it has only the versions in SDK 58's `expo/bundledNativeModules.json`: reanimated 4.7.1 and worklets 0.13.0 return 200, 4.8.0 and 0.14.0 return 404. npm auto-installs the newest peer, so pin them (`npx expo install react-native-reanimated react-native-worklets`). Checked with `curl -I`, 2 Dec 2026.
+- Measured on a clean build (compilation cache wiped) on `macos-26`: 1007 compiled files and 35m04s for the Release simulator build step before (run 46849602725), 257 files and 9m55s with these four pods prebuilt (run 46849606326, all Maestro flows passed). Still from source: gesture-handler 56, healthkit 54 + 6, nitro-modules 44, codegen 28, Expo module stubs about 2 each.
+
+## RNRepo (Software Mansion prebuilt artifacts)
+
+- Not usable on RN 0.88.1 yet: `react-native-versions.json` lists 0.81.0 to 0.87.1. Libraries that use Nitro modules cannot be prebuilt, and New Architecture only. Source: https://github.com/software-mansion/rnrepo (2 Dec 2026).
+
 ## Vitest (3.2.7)
 
 - `vitest related <files>` and `--changed <ref>` pick a test when it, or a file it reaches by static or dynamic `import` through Vite's transform, is in the list. A dependency that does not exist on disk is skipped silently, so a deleted source file selects no test; the impact script runs everything then. Source: `filterTestsBySource` and `getTestDependencies` in `vitest/dist/chunks/cli-api.*.js` of 3.2.7; https://vitest.dev/guide/cli.html#vitest-related (30 Nov 2026).

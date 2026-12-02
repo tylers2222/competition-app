@@ -185,6 +185,16 @@ jobs:
 
       - name: Build a Release app for the iOS Simulator
         if: steps.impact.outputs.zero != 'true' && steps.build.outputs.needed == 'true'
+        env:
+          # Expo SDK 58 links its own modules as prebuilt XCFrameworks by
+          # default. Third-party pods it can prebuild (RNScreens,
+          # RNReanimated, RNWorklets, safe-area-context) are downloaded at
+          # pod install only when this is set; EAS Build sets this URL
+          # (expo/eas-cli build-tools src/ios/pod.ts). An artifact exists
+          # only for the exact versions SDK 58 pins (bundledNativeModules),
+          # which is why reanimated and worklets are pinned in package.json.
+          # A 404 falls back to building that pod from source.
+          EXPO_PRECOMPILED_MODULES_BASE_URL: https://storage.googleapis.com/eas-build-precompiled-modules/
         run: |
           # On a master app-cache hit the restored app is replaced by this
           # build of the same fingerprint.
