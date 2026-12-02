@@ -38,8 +38,6 @@ jobs:
       # runs the app, so these are placeholders. They reach nothing.
       EXPO_PUBLIC_SUPABASE_URL: https://bundle-check.invalid
       EXPO_PUBLIC_SUPABASE_ANON_KEY: bundle-check
-      # TEMPORARY red proof: the production export gets the flag, so the check must fail.
-      EXPO_PUBLIC_TEST_SIGN_IN: "1"
     steps:
       - uses: actions/checkout@v5
 
