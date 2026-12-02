@@ -17,12 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
+      - uses: ./.github/actions/setup-deps
 
       - run: npx tsc --noEmit
 
@@ -41,12 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
+      - uses: ./.github/actions/setup-deps
 
       - run: npx expo export --platform ios
 
@@ -79,12 +69,7 @@ jobs:
           # The impact step diffs the pull request against its merge base.
           fetch-depth: 0
 
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
+      - uses: ./.github/actions/setup-deps
 
       - name: Choose the tests
         id: impact
@@ -93,10 +78,14 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: tools/test-impact/choose.sh vitest
 
+      # Pinned: "latest" asks the GitHub API, which rate-limits shared
+      # runners ("Failed to resolve latest Supabase CLI release"). A pinned
+      # version downloads the release asset directly. Keep in step with
+      # migrate.yml.
       - uses: supabase/setup-cli@v1
         if: steps.impact.outputs.db != 'false'
         with:
-          version: latest
+          version: 3.5.0
 
       # supabase/config.toml turns off everything but the database, auth,
       # the REST API and storage, and `start` applies supabase/migrations.

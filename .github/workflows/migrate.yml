@@ -24,9 +24,10 @@ jobs:
       PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
     steps:
       - uses: actions/checkout@v4
+      # Pinned, like ci.yml: "latest" can fail on a GitHub API rate limit.
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.5.0
       - name: Link project
         run: |
           [ -f supabase/config.toml ] || supabase init
