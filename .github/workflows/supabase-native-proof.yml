@@ -1,0 +1,137 @@
+name: Supabase native proof
+
+# Proof for local sign-in: local Supabase starts with auth on the GitHub
+# macOS arm64 runner (the one maestro-ios uses) through the Supabase CLI
+# native runtime, without Docker, which cannot run there. The job applies
+# supabase/migrations, makes a user by email and password, signs in, and
+# reads one row through the REST API as that user.
+#
+# The keys printed here are the well-known local development keys, the same
+# on every machine. They reach nothing outside this runner.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/supabase-native-proof.yml"
+
+concurrency:
+  group: supabase-native-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-start:
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      # The native runtime ships behind the experimental stack flag. The env
+      # var turns it on without a change to supabase/config.toml.
+      SUPABASE_EXPERIMENTAL_STACK: "1"
+      SUPABASE_TELEMETRY_DISABLED: "1"
+      SUPABASE_NO_UPDATE_NOTIFIER: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.5.0
+
+      - name: Show the runner and the CLI
+        run: |
+          sw_vers
+          uname -m
+          supabase --version
+          supabase stack --help | head -20
+
+      # The service archives land in ~/.supabase/cache/stack, shared by
+      # every project on the machine. Cached per CLI version.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.supabase/cache/stack
+          key: supabase-native-${{ runner.os }}-${{ runner.arch }}-3.5.0
+
+      - name: Start Supabase (native runtime)
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          supabase start --runtime native \
+            --exclude studio,mail,realtime,functions,analytics,pooler
+          end=$(date +%s)
+          echo "Start-up took $((end - start)) s"
+          echo "### Start-up took $((end - start)) s" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Read the local address and keys
+        run: |
+          set -euo pipefail
+          supabase status || true
+          supabase status -o env > supabase.env
+          echo "Variable names from supabase status -o env:"
+          cut -d= -f1 supabase.env
+          set -a
+          . ./supabase.env
+          set +a
+          rm -f supabase.env
+          {
+            echo "SUPABASE_URL=$API_URL"
+            echo "SUPABASE_ANON_KEY=$ANON_KEY"
+            echo "SUPABASE_DB_URL=$DB_URL"
+          } >> "$GITHUB_ENV"
+          echo "API_URL=$API_URL"
+          echo "DB_URL=$DB_URL"
+
+      - name: Check the migrations were applied
+        run: |
+          set -euo pipefail
+          supabase migration list --db-url "$SUPABASE_DB_URL" || true
+          command -v psql >/dev/null || brew install libpq >/dev/null
+          PSQL=$(command -v psql || echo "$(brew --prefix libpq)/bin/psql")
+          count=$("$PSQL" "$SUPABASE_DB_URL" -Atc \
+            "select count(*) from supabase_migrations.schema_migrations")
+          want=$(ls supabase/migrations/*.sql | wc -l | tr -d ' ')
+          echo "Applied $count of $want migrations"
+          test "$count" = "$want"
+
+      - name: Sign up, sign in, read as the user
+        run: |
+          set -euo pipefail
+          email="proof-$(date +%s)@example.test"
+          password="proof-password-123"
+          body=$(jq -n --arg e "$email" --arg p "$password" '{email:$e,password:$p}')
+
+          echo "Sign up $email"
+          curl -fsS -X POST "$SUPABASE_URL/auth/v1/signup" \
+            -H "apikey: $SUPABASE_ANON_KEY" -H "Content-Type: application/json" \
+            -d "$body" > signup.json
+          jq '{id: (.user.id // .id), email: (.user.email // .email)}' signup.json
+
+          echo "Sign in with the password"
+          curl -fsS -X POST "$SUPABASE_URL/auth/v1/token?grant_type=password" \
+            -H "apikey: $SUPABASE_ANON_KEY" -H "Content-Type: application/json" \
+            -d "$body" > session.json
+          token=$(jq -r '.access_token // empty' session.json)
+          user_id=$(jq -r '.user.id // empty' session.json)
+          if [ -z "$token" ] || [ -z "$user_id" ]; then
+            echo "::error::No session token came back"
+            jq 'del(.access_token, .refresh_token)' session.json
+            exit 1
+          fi
+          echo "Session token received for user $user_id"
+
+          echo "Read public.users as that user"
+          rows=$(curl -fsS "$SUPABASE_URL/rest/v1/users?select=id" \
+            -H "apikey: $SUPABASE_ANON_KEY" -H "Authorization: Bearer $token")
+          echo "$rows"
+          got=$(echo "$rows" | jq -r 'if length == 1 then .[0].id else "" end')
+          if [ "$got" != "$user_id" ]; then
+            echo "::error::Expected exactly the user's own row from /rest/v1/users"
+            exit 1
+          fi
+          echo "Authenticated REST read returned the user's own row"
+          rm -f signup.json session.json
+
+      - name: Service logs on failure
+        if: failure()
+        run: supabase stack logs || true
+
+      - name: Stop Supabase
+        if: always()
+        run: supabase stop || true
