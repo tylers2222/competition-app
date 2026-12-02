@@ -207,6 +207,7 @@ jobs:
           # The bundle the Xcode phase would embed is replaced by the fresh
           # one below on every run, so the build skips making it (about 30 s).
           export SKIP_BUNDLING=1
+          rm -rf ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex # TEMP: clean build for measurement
           ls -d ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex 2>/dev/null \
             && du -sh ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex || echo "No compilation cache restored"
           npx expo run:ios --configuration Release --device generic --no-bundler --output ./build
