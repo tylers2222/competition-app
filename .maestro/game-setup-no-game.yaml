@@ -1,0 +1,58 @@
+appId: ${APP_ID}
+name: Game setup, a crew with no game
+tags:
+  - game-setup
+---
+# SPEC 8, checks 12 and 13. Priya is a member, not the owner, of No Game Crew
+# (seed-test-user.sh). Any member may set up a game, and its creator may
+# cancel it before it starts.
+- runFlow: subflows/launch-fresh.yaml
+- extendedWaitUntil:
+    visible:
+      id: "test-sign-in-setup-no-game"
+    timeout: 20000
+- tapOn:
+    id: "test-sign-in-setup-no-game"
+
+# Home offers setup, and one tap sets the game.
+- extendedWaitUntil:
+    visible:
+      id: "setup-starts-row"
+    timeout: 40000
+- assertVisible:
+    id: "setup-ends-row"
+- assertVisible:
+    id: "setup-repeat-toggle"
+- takeScreenshot: 01-home-no-game
+- runFlow: subflows/set-free-game.yaml
+- takeScreenshot: 02-crew-game-set
+
+# Cancel it: Home offers setup again (G-7, G-8).
+- scrollUntilVisible:
+    element:
+      id: "crew-cancel-game"
+    direction: DOWN
+- tapOn:
+    id: "crew-cancel-game"
+- extendedWaitUntil:
+    visible:
+      id: "crew-cancel-confirm"
+    timeout: 10000
+- takeScreenshot: 03-cancel
+- tapOn:
+    id: "crew-cancel-confirm"
+# The crew screen has to be gone first: the old Home is under it.
+- extendedWaitUntil:
+    notVisible:
+      id: "crew-cancel-game"
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: "setup-set-the-game"
+    timeout: 20000
+- takeScreenshot: 04-home-after-cancel
+
+# Set it again, and Home shows it.
+- runFlow: subflows/set-free-game.yaml
+- runFlow: subflows/home-shows-game-set.yaml
+- takeScreenshot: 05-home-game-set
