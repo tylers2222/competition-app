@@ -23,7 +23,7 @@
 --   4. finish_due_games() counts the repeat's length in local days when the
 --      game it repeats ends on a day boundary, so a clock change cannot add
 --      or drop a day (SPEC 9.8), and makes no successor when the crew already
---      set its next game up by hand (G-1).
+--      has another live game (G-1).
 --   5. The six functions the app calls.
 --
 -- Every function here is `security definer` with `set search_path = ''`, is
@@ -477,8 +477,8 @@ $$;
 --     writes. Measured in hours, a clock change inside the next game's window
 --     moved its end off midnight and handed one local day to two games.
 --   * No successor when the crew already has a live game. G-1 from the other
---     side: a member can set the next game up by hand while this one is still
---     running, and the repeat must not make a second one.
+--     side: a script with the service key can leave one beside an ended game,
+--     and the repeat must not make a second one.
 create or replace function public.finish_due_games(p_game_id uuid default null)
 returns int
 language plpgsql
@@ -588,9 +588,8 @@ begin
     -- goal or a weight counts from the next game and not this one (Y-1).
     if v_game.repeats
        and not exists (select 1 from public.games n where n.previous_game_id = v_game.id)
-       -- G-1 from the other side. The crew's live game is its next game
-       -- already, set up by a member while this one was running, so the
-       -- repeat has nothing to add.
+       -- G-1 from the other side: the crew already has a live game (one a
+       -- script made), so the repeat has nothing to add.
        and public.crew_live_game(v_game.crew_id) is null then
 
       if v_game.ends_at = public.day_start_at(v_game.last_day + 1, v_game.time_zone) then
