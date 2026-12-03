@@ -227,6 +227,14 @@ export type ScoringGameOptions = {
   /** The game's last day, relative to today. Default tomorrow. */
   lastDayOffset?: number;
   /**
+   * Fixed days, `YYYY-MM-DD`, instead of the offsets. For a test about a
+   * calendar date rather than about a distance from today: the clock change
+   * of 1 November 2026 has to stay inside the game's window whenever the
+   * test is run.
+   */
+  firstDay?: string;
+  lastDay?: string;
+  /**
    * The hour the players' own clock should read now, 0 to 23. The time zone is
    * picked to make it so, which is what makes a deadline test deterministic:
    * a Health day's deadline is noon the next day in the owner's zone, so
@@ -298,8 +306,8 @@ export async function makeScoringGame(options: ScoringGameOptions = {}): Promise
   );
 
   const today = clock!.today;
-  const firstDay = addDays(today, options.firstDayOffset ?? -6);
-  const lastDay = addDays(today, options.lastDayOffset ?? 1);
+  const firstDay = options.firstDay ?? addDays(today, options.firstDayOffset ?? -6);
+  const lastDay = options.lastDay ?? addDays(today, options.lastDayOffset ?? 1);
 
   const [bounds] = await sql<{ starts_at: string; ends_at: string }>(
     `select ($1::date::timestamp at time zone $3) as starts_at,

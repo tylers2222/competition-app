@@ -99,6 +99,17 @@ const APP_CALLABLE = [
   'past_games',
   'challenge_proof_readable',
   'task_proof_readable',
+  // Game setup: five writes and one read. The halves of start_game
+  // (add_players, freeze_targets), the shared profile write and
+  // crew_live_game are not here on purpose: they are the owner's, and
+  // crew_live_game granted to the app would have told any account whether
+  // any crew has a game (B-6).
+  'create_crew',
+  'set_up_game',
+  'cancel_game',
+  'set_game_repeats',
+  'replace_crew_invite',
+  'setup_view',
 ];
 
 const SECRET_STEPS = 6543;
