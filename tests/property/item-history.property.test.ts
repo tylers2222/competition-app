@@ -221,7 +221,12 @@ describe('the figures', () => {
       { local_date: '2026-12-06', values: { walk: 12_000 } },
     ]);
 
-    expect(walk.facts.best).toBe(12_000);
+    // The best day names itself, because the row reads "12,000, Sun 6 Dec".
+    expect(walk.facts.best).toStrictEqual({
+      local_date: '2026-12-06',
+      value: 12_000,
+      onTarget: true,
+    });
   });
 
   it('keeps the average between the smallest and the largest day', () => {

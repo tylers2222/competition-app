@@ -54,8 +54,11 @@ export type ItemFacts = {
   /** Days on target, or null when the member has no target for the item. */
   onTarget: number | null;
   average: number | null;
-  /** Null for food: the most or the fewest calories is not the best day (N-6). */
-  best: number | null;
+  /**
+   * The best day, which the frame names ("7 h 50, Mon"). Null for food: the
+   * most or the fewest calories is not the best day (N-6).
+   */
+  best: DayBar | null;
 };
 
 /** One bar of the 30-day "by day of the week" chart. */
@@ -106,7 +109,7 @@ export function itemHistory(
       onTarget: target === null ? null : bars.filter(bar => bar.onTarget === true).length,
       average: mean(values),
       // N-6: eat is a band, so neither end of it is a best day.
-      best: item === 'eat' || values.length === 0 ? null : Math.max(...values),
+      best: item === 'eat' ? null : bestOf(bars),
     },
     byWeekday: values.length < WEEKDAY_MINIMUM ? null : weekdayAverages(bars),
   };
@@ -120,6 +123,19 @@ function barOf(config: ScoringConfig | null, item: HealthItem, day: HealthDay): 
     value,
     onTarget: config === null || value === null ? null : onTarget(config, item, value),
   };
+}
+
+/** The highest day, and the first of them on a tie, so it stays put. */
+function bestOf(bars: readonly DayBar[]): DayBar | null {
+  let best: DayBar | null = null;
+
+  for (const bar of bars) {
+    if (bar.value === null) continue;
+
+    if (best === null || best.value === null || bar.value > best.value) best = bar;
+  }
+
+  return best;
 }
 
 function mean(values: readonly number[]): number | null {

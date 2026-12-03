@@ -10,6 +10,7 @@
  * `copy.ts` rather than inside it.
  */
 import {
+  chartValueText,
   countText,
   dayWord,
   fullDay,
@@ -96,15 +97,63 @@ export function itemFactRows(
     value: facts.average === null ? ABSENT : valueText(item, facts.average),
   });
 
-  if (facts.best !== null) {
-    rows.push({ label: 'Best', value: valueText(item, facts.best) });
+  if (facts.best !== null && facts.best.value !== null) {
+    rows.push({
+      label: `Best ${dayWord(dayWordPlural, 1)}`,
+      value: `${valueText(item, facts.best.value)}, ${shortDay(facts.best.local_date)}`,
+    });
   }
 
   return rows;
 }
 
-/** The label over the 30-day chart. */
+/** The label over the 30-day chart, and what its bars are. */
 export const BY_WEEKDAY_LABEL = 'By day of the week';
+
+export const AVERAGE_LABEL = 'Average';
+
+/**
+ * What the chart is counting: "Hours asleep", "Steps a day". The item's own
+ * name is already the title, so the chart says the measure instead.
+ */
+export function chartHeading(item: ItemKey): string {
+  switch (item) {
+    case 'sleep':
+      return 'Hours asleep';
+    case 'walk':
+      return 'Steps a day';
+    case 'gym':
+      return 'Minutes in the gym';
+    case 'run':
+      return 'Distance run';
+    case 'eat':
+      return 'Calories eaten';
+    case 'rest':
+    case 'side_project':
+    case 'overtime':
+      return 'A day';
+  }
+}
+
+/** What the chart's right-hand label says when there is no target (N-5). */
+export const NO_TARGET_YET = 'No target yet';
+
+/**
+ * A value under a bar. Seven of these share the width of a phone, so steps
+ * go to "7.3k" and calories drop their unit, which the heading already
+ * carries. `copy.ts` writes the rest.
+ */
+export function chartValue(item: ItemKey, value: number | null): string {
+  if (value === null) return ABSENT;
+
+  if (item === 'walk') {
+    return value >= 1000 ? `${Math.round(value / 100) / 10}k` : countText(value);
+  }
+
+  if (item === 'eat') return countText(value);
+
+  return chartValueText(item, value);
+}
 
 /**
  * The note under the item screen.
@@ -128,7 +177,7 @@ export function itemNote(firstDay: string | null): string {
  * the member can act on.
  */
 export function emptyDayNote(item: ItemKey): string {
-  return `${sharingSentence(item)} A grey tick is a day with no data. Once the game starts, a day like this takes points off.`;
+  return `A grey tick is a day with no data. ${sharingSentence(item)} Once the game starts, a day like this takes points off.`;
 }
 
 /**
@@ -140,14 +189,13 @@ export function emptyDayNote(item: ItemKey): string {
 function sharingSentence(item: ItemKey): string {
   switch (item) {
     case 'sleep':
-      return 'Sleep comes from Apple Health. Track your sleep with your phone or watch, and share Sleep with this app in Health > Sharing > Apps.';
+      return 'Sleep comes from your phone or your watch, through Apple Health. Health shares only the days and types you allow, which you can change in the Health app under Sharing.';
     case 'walk':
-      return 'Steps come from Apple Health. Share Steps with this app in Health > Sharing > Apps.';
     case 'gym':
     case 'run':
-      return 'Workouts come from Apple Health. Record them on your watch or in another app, and share Workouts with this app in Health > Sharing > Apps.';
+      return 'These days come from Apple Health. It shares only the days and types you allow, which you can change in the Health app under Sharing.';
     case 'eat':
-      return 'Calories come from a food app that writes to Apple Health. Connect one, then share it with this app in Health > Sharing > Apps.';
+      return 'Calories come from a food app that writes to Apple Health. Connect one, and let Health share it with this app under Sharing.';
     case 'rest':
     case 'side_project':
     case 'overtime':
@@ -160,11 +208,14 @@ function sharingSentence(item: ItemKey): string {
 
 export const RECORD_TITLE = 'Your record';
 
-/** "4 games with Northside." */
-export function recordSubtitle(crewName: string, games: number): string {
-  if (games === 0) return `No finished games with ${crewName} yet.`;
+/**
+ * "4 games with Northside.", and with no finished game the next one, which
+ * is what the member is waiting for.
+ */
+export function recordSubtitle(crewName: string, games: number, firstDay: string | null): string {
+  if (games > 0) return `${games} ${games === 1 ? 'game' : 'games'} with ${crewName}.`;
 
-  return `${games} ${games === 1 ? 'game' : 'games'} with ${crewName}.`;
+  return firstDay === null ? 'No finished games yet.' : `It starts ${weekdayLong(firstDay)}.`;
 }
 
 export const RECORD_FIGURES = {
@@ -219,6 +270,15 @@ export function sharePoints(points: number): string {
   return signed(points);
 }
 
+/** The note under the empty record (11). */
+export function recordEmptyNote(firstDay: string | null): string {
+  if (firstDay === null) {
+    return 'Your points land here each day, once a game starts. Your wins and places stay after each game ends.';
+  }
+
+  return `Your points land here each day from ${weekdayLong(firstDay)}. Your wins and places stay after each game ends.`;
+}
+
 export const PAST_GAMES_ROW = 'Past games';
 
 export const HOW_POINTS_WORK_ROW = 'How points work';
@@ -251,16 +311,38 @@ export type RuleRow = { line: string; says: string };
  */
 export const HOW_POINTS_WORK_TITLE = 'How points work';
 
-export const POINT_RULES: readonly RuleRow[] = [
-  { line: 'On your target', says: 'Full points' },
-  { line: 'Close to it', says: 'Part of the points' },
-  { line: 'A miss', says: 'Points off' },
-  { line: 'No data in time', says: 'Points off' },
-  { line: 'Days in a row on target', says: "Multiply that item's points" },
-  { line: 'A day off', says: 'Back to ×1' },
-  { line: 'A task you log', says: 'Points, with proof' },
-  { line: 'A challenge', says: 'The crew votes' },
+export type RuleGroup = { label: string; rules: readonly RuleRow[] };
+
+export const POINT_RULE_GROUPS: readonly RuleGroup[] = [
+  {
+    label: 'Each day, each item',
+    rules: [
+      { line: 'On your target', says: 'Full points' },
+      { line: 'Close to it', says: 'Part of the points' },
+      { line: 'A miss', says: 'Points off' },
+      { line: 'No data in time', says: 'Points off' },
+    ],
+  },
+  {
+    label: 'Days in a row',
+    rules: [
+      { line: 'Days in a row on target', says: "Multiply that item's points" },
+      { line: 'A day off', says: 'Back to ×1' },
+    ],
+  },
+  {
+    label: 'What you log yourself',
+    rules: [
+      { line: 'A task you log', says: 'Points, with proof' },
+      { line: 'A challenge', says: 'The crew votes' },
+    ],
+  },
 ];
+
+/** The spec's table in one list, in its order. */
+export const POINT_RULES: readonly RuleRow[] = POINT_RULE_GROUPS.flatMap(group => [
+  ...group.rules,
+]);
 
 /** The note under the table, word for word from the spec. */
 export const POINT_RULES_NOTE =
@@ -303,9 +385,23 @@ export function winsValue(wins: MemberWins): string {
   return `${wins.wins}`;
 }
 
-/** C-1: what the crew can see, and what it cannot. */
-export const CREW_NOTE =
-  'Your crew sees your points and your wins. Your own numbers, targets, weight and goal stay yours.';
+/**
+ * C-2 in words: the wins above are counted from the games the viewer played,
+ * so nobody reads "No wins yet" about a game they never saw. C-1 follows: the
+ * crew sees points and wins, and no number of anyone's own.
+ */
+export function crewNote(games: number): string {
+  const counted =
+    games === 1
+      ? 'Wins are counted from the 1 game you played with this crew.'
+      : `Wins are counted from the ${games} games you played with this crew.`;
+
+  return `${counted} Your crew sees your points and your wins. Nobody sees your sleep, steps, food, weight or goal.`;
+}
+
+/** The same, with no past games to count from (C-2 hides the wins). */
+export const CREW_NOTE_NO_GAMES =
+  'Your crew sees your points and your wins. Nobody sees your sleep, steps, food, weight or goal.';
 
 export const POT_ROW = 'The pot';
 

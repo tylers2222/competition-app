@@ -10,7 +10,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import type { ItemFacts } from '../../src/lib/item-history';
+import type { DayBar, ItemFacts } from '../../src/lib/item-history';
 import {
   POINT_RULES,
   POINT_RULES_NOTE,
@@ -29,8 +29,10 @@ import {
 } from '../../src/lib/pre-game-copy';
 import type { ItemKey, Target } from '../../src/lib/scoring';
 
+const BEST: DayBar = { local_date: '2026-12-07', value: 520, onTarget: true };
+
 function facts(over: Partial<ItemFacts>): ItemFacts {
-  return { withData: 7, days: 7, onTarget: 5, average: 470, best: 520, ...over };
+  return { withData: 7, days: 7, onTarget: 5, average: 470, best: BEST, ...over };
 }
 
 describe('how points work', () => {
@@ -114,7 +116,11 @@ describe('the item screen', () => {
   it('shows days with data instead, for an item with no target (N-5)', () => {
     const rows = itemFactRows('sleep', facts({ onTarget: null, withData: 2 }), 'nights');
 
-    expect(rows.map(row => row.label)).toStrictEqual(['Days with data', 'Average', 'Best']);
+    expect(rows.map(row => row.label)).toStrictEqual([
+      'Days with data',
+      'Average',
+      'Best night',
+    ]);
     expect(rows[0]?.value).toBe('2 of 7');
   });
 
@@ -162,9 +168,10 @@ describe('the item screen', () => {
 
 describe('the record and the crew', () => {
   it('counts the games with the crew', () => {
-    expect(recordSubtitle('Northside', 4)).toBe('4 games with Northside.');
-    expect(recordSubtitle('Northside', 1)).toBe('1 game with Northside.');
-    expect(recordSubtitle('Northside', 0)).toBe('No finished games with Northside yet.');
+    expect(recordSubtitle('Northside', 4, null)).toBe('4 games with Northside.');
+    expect(recordSubtitle('Northside', 1, '2026-12-07')).toBe('1 game with Northside.');
+    expect(recordSubtitle('Northside', 0, '2026-12-07')).toBe('It starts Monday.');
+    expect(recordSubtitle('Northside', 0, null)).toBe('No finished games yet.');
   });
 
   it('says who is in and when, and only who is in with no game', () => {
