@@ -57,6 +57,22 @@ export function onTarget(config: ScoringConfig, item: ItemKey, value: number): b
   return rounded >= test.target;
 }
 
+/**
+ * Whether this item has a target `onTarget` can test a day against, which is
+ * what decides between a row of squares and a plain-number row (N-5). One
+ * answer for both, so the two cannot disagree.
+ */
+export function hasTarget(config: ScoringConfig, item: ItemKey): boolean {
+  return dayTestFor(config, item) !== null;
+}
+
+/** Whether the target is a band, as eat's is. A band is never met early. */
+export function isBandTarget(config: ScoringConfig, item: ItemKey): boolean {
+  const test = dayTestFor(config, item);
+
+  return test !== null && test.targetMax !== null;
+}
+
 function dayTestFor(config: ScoringConfig, item: ItemKey): DayTest | null {
   const sentTarget: SentTarget | null = targetOf(config, item);
 
