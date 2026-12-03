@@ -550,3 +550,18 @@ jobs:
             !maestro-output/**/*.png
           if-no-files-found: ignore
           retention-days: 14
+
+      # Ends the simulators and the Supabase stack, and times each one, so
+      # the job does not leave them to the runner's own cleanup. Both are
+      # done with once the flows have run, so neither can fail the job.
+      # `supabase stop` keeps the data. The native stack has no
+      # --no-backup flag (CLI 3.5.0, `supabase stop --help`).
+      - name: Shut down the simulators and Supabase
+        if: always() && steps.impact.outputs.zero != 'true'
+        run: |
+          START=$SECONDS
+          xcrun simctl shutdown all || true
+          echo "Simulator shutdown: $((SECONDS - START)) s"
+          START=$SECONDS
+          supabase stop || true
+          echo "Supabase stop: $((SECONDS - START)) s"
