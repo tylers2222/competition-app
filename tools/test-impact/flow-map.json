@@ -18,7 +18,8 @@
       "src/app/q/goal.tsx",
       "src/app/photo.tsx",
       "src/app/health.tsx",
-      "src/app/crew.tsx"
+      "src/app/crew.tsx",
+      "src/app/home.tsx"
     ],
     "no-name-from-apple.yaml": [
       "src/app/index.tsx",

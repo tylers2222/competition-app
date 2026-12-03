@@ -136,6 +136,9 @@ const TONE: Record<Tone, { color: string; thickness: number }> = {
 function Line({ points, tone }: { points: { x: number; y: number }[]; tone: Tone }) {
   const style = TONE[tone];
 
+  // Before the game starts nobody has a day yet, so there is no line.
+  if (points.length === 0) return null;
+
   if (points.length === 1) {
     return (
       <View
