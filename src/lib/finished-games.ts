@@ -113,10 +113,11 @@ export const NO_WINS: MemberWins = { wins: 0, lastWinDay: null, wonLastGame: fal
 
 export type CrewWins = {
   /**
-   * C-2: with no past games the crew screen hides wins, rather than telling
-   * a member who joined last week that someone has none.
+   * How many of these games the viewer played, which is what every count
+   * below is out of. C-2: with none the crew screen hides wins, rather than
+   * telling a member who joined last week that someone has none.
    */
-  shown: boolean;
+  games: number;
   byMember: ReadonlyMap<string, MemberWins>;
 };
 
@@ -143,7 +144,7 @@ export function crewWins(past: PastGames): CrewWins {
     }
   }
 
-  return { shown: past.games.length > 0, byMember };
+  return { games: past.games.length, byMember };
 }
 
 function sum(values: readonly number[]): number {

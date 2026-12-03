@@ -299,7 +299,7 @@ describe("the crew's wins", () => {
   it('counts a win in each game the viewer played, and names the latest', () => {
     const wins = crewWins(PAST);
 
-    expect(wins.shown).toBe(true);
+    expect(wins.games).toBe(2);
     expect(wins.byMember.get('tyler')).toStrictEqual({
       wins: 2,
       lastWinDay: '2026-11-14',
@@ -316,7 +316,7 @@ describe("the crew's wins", () => {
   it('has nothing to show with no past games, rather than zero for everyone (C-2)', () => {
     const wins = crewWins({ games: [] });
 
-    expect(wins.shown).toBe(false);
+    expect(wins.games).toBe(0);
     expect(wins.byMember.size).toBe(0);
     expect(wins.byMember.get('tyler') ?? NO_WINS).toStrictEqual(NO_WINS);
   });
@@ -342,8 +342,10 @@ describe("the crew's wins", () => {
 
           const wins = crewWins({ games });
 
+          expect(wins.games).toBe(games.length);
+
           for (const [, held] of wins.byMember) {
-            expect(held.wins).toBeLessThanOrEqual(games.length);
+            expect(held.wins).toBeLessThanOrEqual(wins.games);
             expect(held.wins).toBeGreaterThan(0);
           }
         },

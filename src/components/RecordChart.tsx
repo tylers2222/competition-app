@@ -12,10 +12,13 @@ import { color, space, text } from '@/theme/tokens';
  *
  * Plain Views, as the app's other charts are drawn.
  */
+/** One day of a game. Below zero is allowed, because a miss costs (R-2). */
+export type GameDay = { local_date: string; points: number };
+
 export type GameBars = {
   key: string;
-  /** Oldest first. Below zero is allowed (R-2). */
-  days: readonly number[];
+  /** Oldest first. */
+  days: readonly GameDay[];
   won: boolean;
   /** Under the group: the place, then the day it started. */
   place: string;
@@ -31,7 +34,7 @@ type Props = {
 const PLOT = 120;
 
 export function RecordChart({ games, description }: Props) {
-  const points = games.flatMap(game => [...game.days]);
+  const points = games.flatMap(game => game.days.map(day => day.points));
   // One scale for every game, so a bar means the same thing across the
   // chart. The biggest day sets it, up or down.
   const reach = Math.max(1, ...points.map(Math.abs));
@@ -49,27 +52,27 @@ export function RecordChart({ games, description }: Props) {
         {games.map(game => (
           <View key={game.key} style={styles.group}>
             <View style={[styles.bars, { height: PLOT }]}>
-              {game.days.map((day, index) => (
-                <View key={index} style={styles.slot}>
+              {game.days.map(day => (
+                <View key={day.local_date} style={styles.slot}>
                   <View style={[styles.column, { height: top }]}>
-                    {day > 0 ? (
+                    {day.points > 0 ? (
                       <View
                         style={[
                           styles.bar,
                           styles.up,
-                          { height: height(day, reach), backgroundColor: paint(game.won) },
+                          { height: height(day.points, reach), backgroundColor: paint(game.won) },
                         ]}
                       />
                     ) : null}
                   </View>
 
                   <View style={styles.below}>
-                    {day < 0 ? (
+                    {day.points < 0 ? (
                       <View
                         style={[
                           styles.bar,
                           styles.down,
-                          { height: height(day, reach), backgroundColor: color.alert },
+                          { height: height(day.points, reach), backgroundColor: color.alert },
                         ]}
                       />
                     ) : null}

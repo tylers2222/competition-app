@@ -19,6 +19,7 @@ import {
   targetText,
   valueText,
   weekdayLong,
+  weekdayShort,
 } from './copy';
 import type { MemberWins } from './finished-games';
 import type { ItemFacts, Span } from './item-history';
@@ -105,6 +106,18 @@ export function itemFactRows(
   }
 
   return rows;
+}
+
+/** The 30-day chart's axis: "4 Nov", with "Today" at the end. */
+export function axisDay(localDate: string): string {
+  return dayAndMonth(localDate);
+}
+
+export const TODAY_LABEL = 'Today';
+
+/** "M" for Monday: seven of these share the width of a phone. */
+export function weekdayInitial(localDate: string): string {
+  return weekdayShort(localDate).slice(0, 1);
 }
 
 /** The label over the 30-day chart, and what its bars are. */
@@ -289,13 +302,11 @@ export const FIRST_GAME_ROW = 'First game';
 export const NO_GAMES_YET = 'No games yet';
 
 /**
- * Check 22: with no past games the screen says so, and gives the first
- * game's dates when there is one.
+ * Check 22: with no past games the screen says so, and names the first game
+ * when there is one. "Northside, Mon 7 Dec."
  */
-export function firstGameValue(firstDay: string | null, lastDay: string | null): string {
-  if (firstDay === null || lastDay === null) return 'Not set yet';
-
-  return `${fullDay(firstDay)} to ${dayAndMonth(lastDay)}`;
+export function firstGameValue(crewName: string, firstDay: string | null): string {
+  return firstDay === null ? 'Not set yet' : `${crewName}, ${shortDay(firstDay)}`;
 }
 
 // -------------------------------------------------- how points work (static)
@@ -419,14 +430,17 @@ function signed(points: number): string {
  * it in the phone's zone would slide it for anyone east or west of here.
  */
 function dayAndMonth(localDate: string): string {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'UTC',
-  }).formatToParts(new Date(`${localDate}T12:00:00Z`));
+  const parts = DAY_AND_MONTH.formatToParts(new Date(`${localDate}T12:00:00Z`));
 
   const value = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find(part => part.type === type)?.value.replace('.', '') ?? '';
 
   return `${value('day')} ${value('month')}`;
 }
+
+/** Built once: a formatter is expensive, and this one never varies. */
+const DAY_AND_MONTH = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'UTC',
+});
