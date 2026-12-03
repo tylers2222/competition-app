@@ -291,5 +291,9 @@ tags:
     visible: "Home Crew"
     timeout: 30000
 - assertVisible: "You're 3rd, \\d+ behind Jonas\\."
-- assertNotVisible: "Compete on Anything"
+# No assertNotVisible for screen 1 here: run 47074107014 showed that
+# "Compete on Anything" is in the hierarchy after a relaunch too, the way it
+# stays under the next screen after a sign-in (subflows/sign-in-test-user
+# .yaml). What says the launch table opened Home is the board being here
+# with no sign-in step in between.
 - takeScreenshot: 17-relaunch-home
