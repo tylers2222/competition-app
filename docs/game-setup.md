@@ -48,6 +48,7 @@ same word.
 | Buy-in + | `setup-buy-in-more` | Home, no game |
 | Go again switch | `setup-repeat-toggle` | Home, no game |
 | Set the game | `setup-set-the-game` | Home, no game |
+| The crew row (opens the crew screen) | `home-crew-row` | Home, every state |
 | The invite code (tap to share) | `crew-invite-code` | Crew, game set |
 | Copy | `crew-invite-copy` | Crew, game set |
 | Replace the link (owner only, C-4) | `crew-invite-replace` | Crew |

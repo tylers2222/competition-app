@@ -50,7 +50,7 @@ export default function EnterCode() {
       }
 
       if (result.status === 'already_member') {
-        // S2-8: a crew they are already in opens screen 8 for that crew.
+        // S2-8: a crew they are already in opens that crew's screen.
         router.replace(`/crew?crewId=${encodeURIComponent(result.crewId)}`);
 
         return;

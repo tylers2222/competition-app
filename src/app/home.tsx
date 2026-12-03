@@ -84,13 +84,27 @@ export default function Home() {
   const today = localDateOf(new Date(), zone);
   const now = useNow();
 
-  useOpensItself(data?.waits ?? null, game?.id ?? null);
+  useOpensItself(data?.waits ?? null, game?.id ?? null, reload);
 
   // Section 5: setup shows when there is no game, or the last one ended. It
   // waits for the board, so a running game never depends on `setup_view`.
   const setup = useSetup(key, Boolean(board) && (!game || game.state === 'ended'), reload);
 
   useReloadOnReturn(reload, game?.state ?? null);
+
+  // The one way to the crew screen, in every state: the invite, "Go again" and
+  // the cancel are there. A running game keeps its race on top, so the row is
+  // under "Latest" then.
+  const crewRow = board ? (
+    <CrewRow
+      board={board}
+      // A friend who joined after the end is in the crew and not in that game.
+      memberCount={game?.state === 'ended' ? setup.view?.crew?.member_count : undefined}
+      photoUrls={data?.urls ?? {}}
+    />
+  ) : null;
+
+  const running = game?.state === 'running';
 
   const openDay = useCallback(() => {
     if (key) router.push(`/your-day?crewId=${encodeURIComponent(key)}`);
@@ -111,7 +125,7 @@ export default function Home() {
             label="Log a task"
             // L-5: a task counts for a day of a running game, so before the
             // start and after the end there is nothing to log.
-            disabled={game?.state !== 'running'}
+            disabled={!running}
             // H-7: Log opens with no item chosen.
             onPress={() => game && router.push(`/log?gameId=${encodeURIComponent(game.id)}`)}
           />
@@ -160,11 +174,7 @@ export default function Home() {
               </Pressable>
             </View>
 
-            {/* Before a game runs, the crew screen holds the invite, the
-                game's facts and the cancel, and this is the way to it. */}
-            {!game || game.state === 'upcoming' ? (
-              <CrewRow board={board} photoUrls={data?.urls ?? {}} />
-            ) : null}
+            {running ? null : crewRow}
 
             <SetupRows setup={setup} />
 
@@ -207,6 +217,8 @@ export default function Home() {
                 </Card>
               </>
             ) : null}
+
+            {running ? crewRow : null}
           </>
         ) : null}
 
@@ -317,12 +329,41 @@ function rowKey(row: WaitingRow): string {
  *
  * One takeover per mount, whichever comes first. A game that has ended has no
  * open pot window, so the two never both apply to the same game anyway.
+ *
+ * Only while Home is in front: Home also reloads under other screens, and
+ * after "Set the game" the one in front is the invite. An answer that arrives
+ * then is not kept for later, because the game may be cancelled or the choice
+ * made before the person is back. Coming back asks again.
  */
-function useOpensItself(waits: WhatWaits | null, gameId: string | null) {
+function useOpensItself(waits: WhatWaits | null, gameId: string | null, reload: () => void) {
   const opened = useRef(false);
+  const inFront = useRef(false);
+  const missed = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      inFront.current = true;
+
+      if (missed.current) {
+        missed.current = false;
+        reload();
+      }
+
+      return () => {
+        inFront.current = false;
+      };
+    }, [reload]),
+  );
 
   useEffect(() => {
     if (!gameId || !waits || opened.current) return;
+    if (!waits.result_unseen && !waits.pot_choice_unseen) return;
+
+    if (!inFront.current) {
+      missed.current = true;
+
+      return;
+    }
 
     if (waits.result_unseen) {
       opened.current = true;

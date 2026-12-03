@@ -48,6 +48,8 @@ export const TEST_SIGN_IN: TestSignIn | null =
           'setup-new-crew',
           'setup-no-game',
           'setup-game-set',
+          'setup-running',
+          'setup-buy-in',
         ].map(key => ({
           label: key,
           testID: `test-sign-in-${key}`,

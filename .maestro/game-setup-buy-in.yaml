@@ -1,0 +1,53 @@
+appId: ${APP_ID}
+name: Game setup, a game with a buy-in
+tags:
+  - game-setup
+---
+# After "Set the game" the invite stays in front. The pot choice waits until
+# the person is back on Home. Priya is in Buy-in Crew (seed-test-user.sh).
+- runFlow: subflows/launch-fresh.yaml
+- extendedWaitUntil:
+    visible:
+      id: "test-sign-in-setup-buy-in"
+    timeout: 20000
+- tapOn:
+    id: "test-sign-in-setup-buy-in"
+- extendedWaitUntil:
+    visible:
+      id: "setup-buy-in-more"
+    timeout: 40000
+- tapOn:
+    id: "setup-buy-in-more"
+- takeScreenshot: 01-buy-in
+- tapOn:
+    id: "setup-set-the-game"
+- extendedWaitUntil:
+    visible:
+      id: "crew-invite-code"
+    timeout: 20000
+
+# Home reloads under this screen now. "Copied" turns back into "Copy" after two
+# seconds, so this gives Home about six to open the pot, and a tap only reaches
+# Copy while the crew screen is in front.
+- repeat:
+    times: "3"
+    commands:
+      - tapOn:
+          id: "crew-invite-copy"
+      - extendedWaitUntil:
+          visible: "Copied"
+          timeout: 5000
+      - extendedWaitUntil:
+          notVisible: "Copied"
+          timeout: 10000
+- assertNotVisible: "Play without the pot\\..*"
+- assertVisible:
+    id: "crew-invite-code"
+- takeScreenshot: 02-invite-in-front
+
+# Back on Home, the pot choice opens itself.
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: "Play without the pot\\..*"
+    timeout: 30000
+- takeScreenshot: 03-pot-on-home

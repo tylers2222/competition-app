@@ -6,10 +6,13 @@ import { Avatar } from './Avatar';
 import { crewHref } from '@/lib/model';
 import type { BoardPlayer, GameBoard } from '@/lib/scoring';
 import { crewCountText, namesLine } from '@/lib/setup-copy';
+import { SETUP_IDS } from '@/lib/test-ids';
 import { CARD_RADIUS, MIN_TAP, color, space, text } from '@/theme/tokens';
 
 type Props = {
   board: GameBoard;
+  /** How many are in the crew now, when known. An ended game's players can be fewer. */
+  memberCount?: number;
   /** The signed selfie URLs Home already has, by photo path. */
   photoUrls: Record<string, string>;
 };
@@ -21,15 +24,14 @@ const SHOWN = 3;
  * The one way to the crew screen from Home: the faces, how many are in, and
  * their names.
  *
- * It is here on every state before a game runs, because the crew screen is
- * where the invite, the game's facts and the cancel live, and with no game
- * on Home there is otherwise nothing to tap.
+ * Home shows it in every state, because the crew screen is where the invite,
+ * "Go again" and the cancel live.
  */
-export function CrewRow({ board, photoUrls }: Props) {
+export function CrewRow({ board, memberCount, photoUrls }: Props) {
   // W-1: everyone in the crew is a player, so the board's own list is the
   // crew. The caller comes first, as the frame writes "You, Priya, Tyler".
   const people = meFirst(board);
-  const title = crewCountText(people.length, board.crew.name);
+  const title = crewCountText(memberCount ?? people.length, board.crew.name);
 
   const subtitle = namesLine(
     people.map(player => (player.user_id === board.me ? 'You' : player.first_name ?? 'Them')),
@@ -37,6 +39,7 @@ export function CrewRow({ board, photoUrls }: Props) {
 
   return (
     <Pressable
+      testID={SETUP_IDS.crewRow}
       accessibilityRole="button"
       accessibilityLabel={`${title}. ${subtitle}`}
       onPress={() => router.push(crewHref(board.crew.id))}

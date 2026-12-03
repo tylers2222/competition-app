@@ -4,8 +4,9 @@ tags:
   - game-setup
 ---
 # Any member may set up a game, so the person who may not is one whose crew
-# already has one (G-1). Priya is in Game Set Crew, whose game starts tomorrow
-# (seed-test-user.sh).
+# already has one (G-1). Priya is in Game Set Crew, whose game starts in two
+# days (seed-test-user.sh). The day is not checked: the seed picked it, and this
+# flow may run after midnight.
 - runFlow: subflows/launch-fresh.yaml
 - extendedWaitUntil:
     visible:
@@ -16,5 +17,8 @@ tags:
 - extendedWaitUntil:
     visible: ".+ starts \\w+ \\d+ \\w+.*"
     timeout: 40000
-- runFlow: subflows/home-shows-game-set.yaml
+- assertNotVisible:
+    id: "setup-set-the-game"
+- assertNotVisible:
+    id: "setup-starts-row"
 - takeScreenshot: 01-home-game-set

@@ -57,7 +57,9 @@ picks its person by the button's id, after `subflows/launch-fresh.yaml`:
 | `test-sign-in-pot` | Home, then the pot choice opens itself | Priya in Pot Crew with Jonas. The game starts tomorrow, with a $20 buy-in Priya has not chosen on. |
 | `test-sign-in-setup-new-crew` | No crew yet | A name, no crew and no invitation. Used by `start-a-crew.yaml`. |
 | `test-sign-in-setup-no-game` | Home, with the setup rows | A member, not the owner, of No Game Crew, which has no game. |
-| `test-sign-in-setup-game-set` | Home | A member of Game Set Crew, whose game starts tomorrow. |
+| `test-sign-in-setup-game-set` | Home | A member of Game Set Crew, whose game starts in two days. |
+| `test-sign-in-setup-running` | Home | A member of Running Crew, whose game started today and repeats. |
+| `test-sign-in-setup-buy-in` | Home, with the setup rows | A member of Buy-in Crew, which has no game. The flow sets one with a buy-in. |
 
 A flow changes its person's state, so one person belongs to one flow. The seed
 runs once per CI job, and running it again resets everyone.

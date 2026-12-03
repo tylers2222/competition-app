@@ -1,0 +1,71 @@
+appId: ${APP_ID}
+name: Game setup, stop the repeat while a game runs
+tags:
+  - game-setup
+---
+# G-6: any member can turn "Go again" off until the game ends. Priya is a
+# member, not the owner, of Running Crew (seed-test-user.sh).
+- runFlow: subflows/launch-fresh.yaml
+- extendedWaitUntil:
+    visible:
+      id: "test-sign-in-setup-running"
+    timeout: 20000
+- tapOn:
+    id: "test-sign-in-setup-running"
+- extendedWaitUntil:
+    visible: "Running Crew"
+    timeout: 40000
+- scrollUntilVisible:
+    element:
+      id: "home-crew-row"
+    direction: DOWN
+- takeScreenshot: 01-home-running
+- tapOn:
+    id: "home-crew-row"
+
+# W-1: the invite is here during a game.
+- extendedWaitUntil:
+    visible:
+      id: "crew-invite-code"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "crew-repeat-toggle"
+    direction: DOWN
+- assertVisible: "Next game starts .*"
+# G-8: a game that has started cannot be cancelled.
+- assertNotVisible:
+    id: "crew-cancel-game"
+- takeScreenshot: 02-crew-running
+- tapOn:
+    id: "crew-repeat-toggle"
+- extendedWaitUntil:
+    visible: "This is the last game\\. Nothing starts after it\\."
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 03-repeat-off
+
+# It is still off after a relaunch, so the server has it.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Running Crew"
+    timeout: 40000
+- scrollUntilVisible:
+    element:
+      id: "home-crew-row"
+    direction: DOWN
+- tapOn:
+    id: "home-crew-row"
+- extendedWaitUntil:
+    visible:
+      id: "crew-invite-code"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "crew-repeat-toggle"
+    direction: DOWN
+- assertVisible: "This is the last game\\. Nothing starts after it\\."
+- assertNotVisible: "Next game starts .*"
+- takeScreenshot: 04-still-off

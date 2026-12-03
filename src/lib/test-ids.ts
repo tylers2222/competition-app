@@ -21,6 +21,9 @@ export const SETUP_IDS = {
   repeatToggle: 'setup-repeat-toggle',
   setTheGame: 'setup-set-the-game',
 
+  /** Home, every state: the row that opens the crew screen. */
+  crewRow: 'home-crew-row',
+
   /** The crew screen, game set (frame screen 3). */
   inviteCode: 'crew-invite-code',
   inviteCopy: 'crew-invite-copy',

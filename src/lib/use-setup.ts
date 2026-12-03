@@ -6,7 +6,7 @@
  * footer the button sits in (X-3), so the rows and the button have to read
  * one thing. Home passes it to both.
  */
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { getCalendars, getLocales } from 'expo-localization';
 import { router } from 'expo-router';
@@ -74,6 +74,8 @@ export function useSetup(
   const [draft, setDraft] = useState<SetupDraft>(OPENING_DRAFT);
   const [open, setOpen] = useState<OpenRow>(null);
   const [busy, setBusy] = useState(false);
+  // `busy` is a render late, so two quick taps would both send.
+  const sending = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(() => setupView(crewId ?? ''), [crewId]);
@@ -122,8 +124,9 @@ export function useSetup(
   }, [onSet, view, firstRun]);
 
   const setTheGame = useCallback(() => {
-    if (busy || !crewId) return;
+    if (sending.current || !crewId) return;
 
+    sending.current = true;
     setBusy(true);
     setMessage(null);
     setOpen(null);
@@ -142,6 +145,7 @@ export function useSetup(
         });
 
         if (result.status === 'ok') {
+          sending.current = false;
           setBusy(false);
           refreshAll();
           router.push(crewHref(crewId));
@@ -163,11 +167,12 @@ export function useSetup(
         setMessage(saveFailureMessage(failureKind(caught)));
       }
 
+      sending.current = false;
       setBusy(false);
     };
 
     void run();
-  }, [busy, crewId, currency, dates, draft, refreshAll]);
+  }, [crewId, currency, dates, draft, refreshAll]);
 
   return {
     show: enabled && Boolean(view.data?.i_may_set_up),

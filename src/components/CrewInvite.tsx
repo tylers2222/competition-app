@@ -78,7 +78,7 @@ export function CrewInvite({ invite, iAmOwner, crewId, onChanged }: Props) {
     setMessage(null);
 
     try {
-      await Clipboard.setStringAsync(linkFor(invite.code));
+      await Clipboard.setStringAsync(shareTextFor(invite.code));
       setCopied(true);
     } catch (caught) {
       setMessage(saveFailureMessage(failureKind(caught)));
@@ -150,7 +150,7 @@ export function CrewInvite({ invite, iAmOwner, crewId, onChanged }: Props) {
               <Pressable
                 testID={SETUP_IDS.inviteCopy}
                 accessibilityRole="button"
-                accessibilityLabel={copied ? 'Copied' : 'Copy the invite link'}
+                accessibilityLabel={copied ? 'Copied' : 'Copy the invite'}
                 onPress={() => void onCopy()}
                 hitSlop={8}
                 style={({ pressed }) => [styles.copyTap, pressed && styles.pressed]}>
