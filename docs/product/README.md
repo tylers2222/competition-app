@@ -25,6 +25,7 @@ Read them in this order.
 | [principles.md](principles.md) | What to build first, what to stop, and what wins when two goals conflict |
 | [scoring.md](scoring.md) | How any task becomes points, how scores stay honest, and when someone wins |
 | [jobs-and-core-loop.md](jobs-and-core-loop.md) | What users come to do, the weekly loop, and acceptance criteria for each job |
+| [pre-game.md](pre-game.md) | What a member sees before their game starts, and the checks QA uses |
 | [risks.md](risks.md) | What could make the first release fail, and what must be done before Tyler's group starts |
 | [open-questions.md](open-questions.md) | What Tyler has not decided yet, and the assumptions to test |
 
