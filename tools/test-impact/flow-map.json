@@ -21,6 +21,12 @@
       "src/app/crew.tsx",
       "src/app/home.tsx"
     ],
+    "enter-a-code.yaml": [
+      "src/app/index.tsx",
+      "src/app/sign-in.tsx",
+      "src/app/invitations.tsx",
+      "src/app/enter-code.tsx"
+    ],
     "no-name-health-refused.yaml": [
       "src/app/index.tsx",
       "src/app/sign-in.tsx",

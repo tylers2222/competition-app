@@ -92,8 +92,10 @@ export default function YourDay() {
         // X-17: a read or a write that did not get through says so. Without
         // this, "Fixing" flipped back to "Fix" with no message, and "Still
         // no food in Apple Health" could show when nothing was ever sent.
-        if ((await pushHealth(game)) === 'failed') {
-          Alert.alert(MESSAGES.healthReadFailed);
+        const pushed = await pushHealth(game);
+
+        if (pushed === 'offline' || pushed === 'failed') {
+          Alert.alert(pushed === 'offline' ? MESSAGES.offline : MESSAGES.healthReadFailed);
 
           return;
         }
