@@ -1,0 +1,227 @@
+appId: ${APP_ID}
+name: A member's game, challenges and asking to see
+tags:
+  - home
+---
+# Signs in as Priya in Challenge Crew (docs/local-sign-in.md). The rows on
+# Home are taken in the order they are drawn, so the flow only scrolls down.
+- runFlow: subflows/launch-fresh.yaml
+- extendedWaitUntil:
+    visible:
+      id: "test-sign-in-challenges"
+    timeout: 20000
+- tapOn:
+    id: "test-sign-in-challenges"
+- extendedWaitUntil:
+    visible: "Vote: should Jonas prove this sleep\\?.*"
+    timeout: 40000
+- takeScreenshot: 01-home
+
+# J2.3: one vote on whether Jonas has to prove it, and it cannot be changed.
+- tapOn: "Vote: should Jonas prove this sleep\\?.*"
+- extendedWaitUntil:
+    visible: "1 of 3 have voted\\. Dan counts as a yes\\. Jonas can't vote\\."
+    timeout: 15000
+- tapOn: "No, leave it\\..*"
+- tapOn: "Cast vote"
+- extendedWaitUntil:
+    visible: "Your vote is in\\. It cannot be changed\\."
+    timeout: 15000
+- assertVisible: "2 of 3 have voted\\..*"
+- assertNotVisible: "Cast vote"
+- takeScreenshot: 02-voted
+- tapOn: "Back"
+- waitForAnimationToEnd:
+    timeout: 3000
+
+# J2.4: the challenged person sends proof, and has no vote on it (C-8, C-10).
+- scrollUntilVisible:
+    element: "Show your proof for your walk.*"
+    centerElement: true
+- tapOn: "Show your proof for your walk.*"
+- extendedWaitUntil:
+    visible: "Your crew challenged your walk\\..*"
+    timeout: 15000
+- assertVisible:
+    text: "Send proof"
+    enabled: false
+- tapOn: "Or write what happened"
+- inputText: "I walked home"
+# The keyboard covers the button; a tap on plain text puts it away.
+- tapOn: "Show your proof"
+- takeScreenshot: 03-proof
+- tapOn:
+    text: "Send proof"
+    enabled: true
+- extendedWaitUntil:
+    visible: "Your crew is voting on your proof\\..*"
+    timeout: 15000
+- assertNotVisible: "Cast vote"
+- tapOn: "Back"
+- waitForAnimationToEnd:
+    timeout: 3000
+
+# J2.6: the crew reads the number and the proof. Priya's vote is the last, so
+# it closes the challenge, and the points are crossed out (C-13, C-17, C-18).
+- scrollUntilVisible:
+    element: "Vote: is Tyler's sleep real\\?.*"
+    centerElement: true
+- tapOn: "Vote: is Tyler's sleep real\\?.*"
+- extendedWaitUntil:
+    visible: "My watch has the whole night\\."
+    timeout: 15000
+- assertVisible: "Sleep, .*\\. 8 h, from Health\\..*"
+- takeScreenshot: 04-vote-on-proof
+- scrollUntilVisible:
+    element: "Strike them\\..*"
+    centerElement: true
+- tapOn: "Strike them\\..*"
+- tapOn: "Cast vote"
+- extendedWaitUntil:
+    visible: "The sleep is struck"
+    timeout: 15000
+- assertVisible: "Sleep, .*\\. Challenged by Dan\\..*, struck"
+- assertVisible: "Tyler's proof and numbers are private again\\."
+- assertNotVisible: "My watch has the whole night\\."
+- takeScreenshot: 05-struck
+- tapOn: "Back to the game"
+- waitForAnimationToEnd:
+    timeout: 3000
+
+# J3.2: Priya sees what Dan would see, and shows it for good (R-2, R-3).
+- scrollUntilVisible:
+    element: "Dan asks to see your sleep\\..*"
+    centerElement: true
+- tapOn: "Dan asks to see your sleep\\..*"
+- extendedWaitUntil:
+    visible: "What Dan would see"
+    timeout: 15000
+- assertVisible: ".*, 6 h 24"
+- takeScreenshot: 06-show-or-decline
+- tapOn: "Show Dan"
+- extendedWaitUntil:
+    notVisible: "What Dan would see"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "Dan asks to see your sleep\\..*"
+- extendedWaitUntil:
+    visible: "You already answered this\\."
+    timeout: 15000
+- assertNotVisible: "Show Dan"
+- assertNotVisible: "Decline"
+- tapOn: "Back"
+- waitForAnimationToEnd:
+    timeout: 3000
+
+# J3.4: a decline is a card on the owner's game (R-7).
+- scrollUntilVisible:
+    element: "Dan declined\\..*"
+    centerElement: true
+- tapOn: "Dan declined\\..*"
+- extendedWaitUntil:
+    visible: "Declined to show Walk"
+    timeout: 15000
+- takeScreenshot: 07-declined
+- tapOn: "Back"
+- waitForAnimationToEnd:
+    timeout: 3000
+
+# J3.3: what Jonas showed, and the way from a night to a challenge (R-5, R-6).
+- scrollUntilVisible:
+    element: "Jonas showed you Sleep\\..*"
+    centerElement: true
+- tapOn: "Jonas showed you Sleep\\..*"
+- extendedWaitUntil:
+    visible: "Jonas showed you this\\. Only you see it\\."
+    timeout: 15000
+- assertVisible: "Jonas's sleep on each day they showed you\\..* 7 h 12.*"
+- assertVisible: "Hours on top, points underneath\\. Jonas's target is private.*"
+- tapOn: "Challenge a night"
+- assertVisible: "Which night\\?"
+- takeScreenshot: 08-shown
+- tapOn: "Back"
+- waitForAnimationToEnd:
+    timeout: 3000
+
+# J2.7: a result Priya has not opened.
+- scrollUntilVisible:
+    element: "Jonas's walk stands\\..*"
+    centerElement: true
+- tapOn: "Jonas's walk stands\\..*"
+- extendedWaitUntil:
+    visible: "The crew voted to keep Jonas's points\\."
+    timeout: 15000
+- assertVisible: "Keep the points, 3"
+- tapOn: "Back to the game"
+- waitForAnimationToEnd:
+    timeout: 3000
+
+# J5.5: Jonas's game shows points and no values (G-1, G-2).
+- scrollUntilVisible:
+    element: "Jonas\\. .*"
+    centerElement: true
+- tapOn: "Jonas\\. .*"
+- extendedWaitUntil:
+    visible: "Today, .*"
+    timeout: 15000
+- assertVisible: "\\d\\w\\w\\. [\\d,]+ points, \\+\\d+ today\\."
+- assertVisible: "You can see Jonas's sleep, This game so far"
+- assertVisible: "Sleep\\. Counting\\. \\+\\d+ so far"
+- takeScreenshot: 09-member
+
+# G-5: a row with no points opens nothing, so the button is still there (G-6).
+- tapOn: "Rest\\. .*"
+- tapOn: "Ask to see Jonas's data"
+
+# J3.1: the six items, the two periods, and the ask that is refused (R-1).
+- extendedWaitUntil:
+    visible: "See Jonas's numbers"
+    timeout: 15000
+- assertVisible: "Gym"
+- assertVisible: "Run"
+- assertVisible: "Eat"
+- assertVisible: "Rest"
+- assertVisible: "Today"
+- assertVisible: "This game so far"
+- assertVisible: "Jonas already answered this\\."
+- takeScreenshot: 10-ask-to-see
+- tapOn: "Walk"
+- assertNotVisible: "Jonas already answered this\\."
+- tapOn: "Ask Jonas"
+- extendedWaitUntil:
+    notVisible: "See Jonas's numbers"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "Ask to see Jonas's data"
+- extendedWaitUntil:
+    visible: "See Jonas's numbers"
+    timeout: 15000
+- tapOn: "Walk"
+- assertVisible: "You already asked Jonas for this\\."
+- tapOn: "Cancel"
+- waitForAnimationToEnd:
+    timeout: 3000
+
+# J2.2: challenge a score. Asking is a yes, and it can be asked once (C-1,
+# C-2, C-4).
+- tapOn: "Sleep\\. Counting\\..*"
+- extendedWaitUntil:
+    visible: "Challenge Jonas's sleep\\?"
+    timeout: 15000
+- assertVisible: "Jonas gets 24 h to add a photo or write what happened\\."
+- takeScreenshot: 11-ask-to-challenge
+- tapOn: "Ask the crew"
+- extendedWaitUntil:
+    visible: "1 of 3 have voted\\. Priya counts as a yes\\. Jonas can't vote\\."
+    timeout: 15000
+- takeScreenshot: 12-challenge-open
+- tapOn: "Back"
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "Sleep\\. Counting\\..*"
+- extendedWaitUntil:
+    visible: "This score was already challenged\\."
+    timeout: 15000
+- assertNotVisible: "Ask the crew"

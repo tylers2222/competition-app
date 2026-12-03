@@ -29,11 +29,15 @@ Verified facts about the libraries and tools in this app. One heading per librar
 - Flags (trust `npx maestro-runner --help` over the docs site, which lags): global flags (`--platform`, `--device`, `--driver`, `--app-file`) go before `test`; `--format junit --output <file> --test-output-dir <dir>` work as in Maestro, but the test output dir gets a timestamp subfolder. Driver start timeout is `MAESTRO_DRIVER_START_TIMEOUT` in seconds (Maestro's was `MAESTRO_DRIVER_STARTUP_TIMEOUT` in ms). Source: `--help` of 1.1.31 (2 Dec 2026).
 - On devicelab iOS, `launchApp clearState` reinstalls the app from a copy staged from `--app-file`, so pass `--app-file`. Text and id selectors match the whole value, case-insensitively (since 1.1.28). Source: https://devicelab.dev/open-source/maestro-runner/docs/flow-commands (2 Dec 2026).
 - Two simulators with `--parallel 2` on the 3-CPU macos-26 runner: boot took 11m17s and the second install timed out (run 46856381892), so CI uses one.
+- Keep the `simctl install` before maestro-runner, though maestro-runner installs the app again. Without it 3 of 4 runs failed just after the simulator boot: two got a 504 from the local Supabase sign-in, one had the driver's agent install killed. Source: competition-app runs 47064787502, 47064857209, 47064832751 (3 Dec 2026).
+- `maestro-runner lint <flow files>` checks flow files for syntax errors with no device, and runs on Linux, so a typo does not cost a macOS run. Source: `--help` of 1.1.31 and a run of it (3 Dec 2026).
+- The devicelab iOS driver does not support `from:` on `scrollUntilVisible`. With `centerElement: true` a row near the bottom edge is scrolled clear of a fixed footer before the tap. Source: `pkg/driver/devicelab_ios/actions.go` at v1.1.31 (3 Dec 2026).
 
 ## Maestro flow format
 
 - `takeScreenshot: name` under maestro-runner 1.1.31 writes `<test-output-dir>/<timestamp>/assets/flow-NNN/cmd-NNN-name.png`, not `name.png` in the flow's folder (Maestro's layout). The same PNGs are copied into `allure-results/`. Source: artifacts of maestro-ios run 46873232307 (2 Dec 2026).
 - `launchApp.permissions` and `setPermissions` have no `health` option on iOS. Apple's Health sheet must be tapped in the UI. Source: https://docs.maestro.dev/maestro-flows/flow-control-and-logic/permissions.md (29 Nov 2026).
+- Refusing Apple's Health sheet takes two taps on iOS 26.2: "Don’t Allow" (curly apostrophe, so match `Don.t Allow`), then "OK" on an alert over the sheet. maestro-runner's devicelab driver can tap both the sheet and the alert. Source: screenshots of maestro-ios run 47077279722 (3 Dec 2026).
 - `launchApp` takes `clearState: true` and `clearKeychain: true` (iOS) for a fresh-install start. Source: https://docs.maestro.dev/reference/commands-available/launchapp.md (29 Nov 2026).
 
 ## GitHub Actions macOS runners
