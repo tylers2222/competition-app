@@ -6,6 +6,7 @@ import { Avatar } from '@/components/Avatar';
 import { PrimaryButton, TextButton } from '@/components/Buttons';
 import { SectionLabel } from '@/components/Card';
 import { CrewInvite } from '@/components/CrewInvite';
+import { GameFacts } from '@/components/GameFacts';
 import { BackHeader, Title } from '@/components/Header';
 import { PersonRow } from '@/components/PersonRow';
 import { Screen } from '@/components/Screen';
@@ -267,9 +268,7 @@ function CrewBoard({ crewId: asked }: { crewId: string | null }) {
               </View>
             </View>
 
-            {/* The game's facts belong to the game slice and live in their
-                own file, so neither slice edits the other's. Mount it here:
-                  <GameFacts view={view} onChanged={refresh} /> */}
+            <GameFacts view={view} onChanged={refresh} />
           </>
         ) : null}
       </ScrollView>
