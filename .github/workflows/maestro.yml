@@ -70,7 +70,7 @@ jobs:
       # The bundle inlines whatever EXPO_PUBLIC_* holds. The flows sign in
       # as the seeded test user on a local Supabase started in this job
       # (docs/local-sign-in.md), so the bundle turns the test sign-in on.
-      # The start step below adds EXPO_PUBLIC_SUPABASE_URL and
+      # "Read the local keys" below adds EXPO_PUBLIC_SUPABASE_URL and
       # EXPO_PUBLIC_SUPABASE_ANON_KEY from the local stack.
       EXPO_PUBLIC_TEST_SIGN_IN: "1"
       # The Supabase CLI the native runtime was proved with (run
@@ -103,6 +103,42 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: tools/test-impact/choose.sh maestro
+
+      # Local Supabase (database, auth, REST, storage) with the migrations
+      # applied and the test user seeded. The CLI and the stack cache come
+      # first, so the start can run in the background over setup-deps and
+      # the native cache restores (the start takes 25-37 s, setup-deps
+      # 9-46 s). The wait for it is before the native build, which must
+      # never run under the start, because background work slows the steps
+      # it overlaps on these 3-CPU runners (see the simulator boot below).
+      # A failed start fails the job at "Read the local keys", which needs
+      # the stack's address and key anyway. The bundle and the flows reach
+      # the stack on 127.0.0.1, which the simulator shares with the runner.
+      - uses: supabase/setup-cli@v1
+        if: steps.impact.outputs.zero != 'true'
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      # The native runtime's downloads (231 MB). Restore plus start took a
+      # median 22.5 s, against 29.5 s with nothing cached (10 runs each, run
+      # 47043615554). Saved on master only, like the compilation cache: the
+      # repo's caches are at the 10 GB limit, and PRs restore master's copy.
+      - name: Restore the Supabase stack
+        if: steps.impact.outputs.zero != 'true'
+        id: supabase-stack
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.supabase/cache/stack
+          key: supabase-stack-${{ runner.os }}-${{ runner.arch }}-${{ env.SUPABASE_CLI_VERSION }}
+
+      # The script needs nothing from node_modules, only the pinned CLI
+      # above and the runner's Node (seed-test-user.sh uses fetch alone).
+      - name: Start local Supabase and seed the test user
+        id: supabase
+        if: steps.impact.outputs.zero != 'true'
+        background: true
+        continue-on-error: true
+        run: bash supabase/scripts/start-local.sh
 
       - uses: ./.github/actions/setup-deps
         if: steps.impact.outputs.zero != 'true'
@@ -173,6 +209,39 @@ jobs:
           if [ "${{ github.event_name }}" = push ] && [ "${{ steps.master-cas.outputs.cache-hit }}" != true ]; then NEEDED=true; fi
           echo "Build the native app: $NEEDED"
           echo "needed=$NEEDED" >> "$GITHUB_OUTPUT"
+
+      # A wait step takes no `if`. With no flow to run the start is skipped,
+      # and this returns at once.
+      - name: Wait for Supabase
+        wait: supabase
+
+      - name: Read the local keys
+        if: steps.impact.outputs.zero != 'true'
+        env:
+          STARTED: ${{ steps.supabase.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$STARTED" != success ]; then
+            echo "::error::Local Supabase did not start ($STARTED). The log is in the Start local Supabase and seed the test user step."
+            exit 1
+          fi
+          . supabase/scripts/local-env.sh
+          read_local_env
+          # Local development values, masked like the Tests job does.
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          {
+            echo "EXPO_PUBLIC_SUPABASE_URL=$API_URL"
+            echo "EXPO_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY"
+          } >> "$GITHUB_ENV"
+          echo "Bundle points at $API_URL"
+
+      - name: Save the Supabase stack
+        if: steps.impact.outputs.zero != 'true' && steps.supabase.outcome == 'success' && github.ref == 'refs/heads/master' && steps.supabase-stack.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.supabase/cache/stack
+          key: ${{ steps.supabase-stack.outputs.cache-primary-key }}
 
       # On a miss the app is built from this commit's native inputs. Most of
       # that time is clang compiling the pods that ship as source (RNScreens,
@@ -260,52 +329,6 @@ jobs:
         with:
           path: build
           key: ${{ steps.native-key.outputs.key }}
-
-      # Local Supabase (database, auth, REST, storage) with the migrations
-      # applied and the test user seeded. It runs here, in the foreground,
-      # after the native build and before the bundle that needs its address
-      # and key: work in the background slows the steps it overlaps on these
-      # 3-CPU runners (see the simulator boot below), and the start took
-      # 18-31 s cold. The bundle and the flows then reach it on 127.0.0.1,
-      # which the simulator shares with the runner.
-      - uses: supabase/setup-cli@v1
-        if: steps.impact.outputs.zero != 'true'
-        with:
-          version: ${{ env.SUPABASE_CLI_VERSION }}
-
-      # The native runtime's downloads (231 MB). Restore plus start took a
-      # median 22.5 s, against 29.5 s with nothing cached (10 runs each, run
-      # 47043615554). Saved on master only, like the compilation cache: the
-      # repo's caches are at the 10 GB limit, and PRs restore master's copy.
-      - name: Restore the Supabase stack
-        if: steps.impact.outputs.zero != 'true'
-        id: supabase-stack
-        uses: actions/cache/restore@v5
-        with:
-          path: ~/.supabase/cache/stack
-          key: supabase-stack-${{ runner.os }}-${{ runner.arch }}-${{ env.SUPABASE_CLI_VERSION }}
-
-      - name: Start local Supabase and seed the test user
-        if: steps.impact.outputs.zero != 'true'
-        run: |
-          bash supabase/scripts/start-local.sh
-          . supabase/scripts/local-env.sh
-          read_local_env
-          # Local development values, masked like the Tests job does.
-          echo "::add-mask::$ANON_KEY"
-          echo "::add-mask::$SERVICE_ROLE_KEY"
-          {
-            echo "EXPO_PUBLIC_SUPABASE_URL=$API_URL"
-            echo "EXPO_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY"
-          } >> "$GITHUB_ENV"
-          echo "Bundle points at $API_URL"
-
-      - name: Save the Supabase stack
-        if: steps.impact.outputs.zero != 'true' && github.ref == 'refs/heads/master' && steps.supabase-stack.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ~/.supabase/cache/stack
-          key: ${{ steps.supabase-stack.outputs.cache-primary-key }}
 
       # A Release .app embeds its JS bundle, so a restored app would run the
       # screens of the commit that built it. Every run bundles the current
