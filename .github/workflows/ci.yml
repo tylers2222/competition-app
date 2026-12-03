@@ -69,6 +69,27 @@ jobs:
           # The impact step diffs the pull request against its merge base.
           fetch-depth: 0
 
+      # Pinned: "latest" asks the GitHub API, which rate-limits shared
+      # runners ("Failed to resolve latest Supabase CLI release"). A pinned
+      # version downloads the release asset directly. Keep in step with
+      # migrate.yml.
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.5.0
+
+      # supabase/config.toml turns off everything but the database, auth,
+      # the REST API and storage, and `start` applies supabase/migrations.
+      # It runs in the background while the dependencies install. It starts
+      # before the tests are chosen, because choosing them needs Vitest from
+      # node_modules, so a run that needs no database starts one too. That
+      # run must not fail on it: the next step that needs the database
+      # checks the outcome instead.
+      - name: Start Supabase
+        id: supabase
+        background: true
+        continue-on-error: true
+        run: supabase start
+
       - uses: ./.github/actions/setup-deps
 
       - name: Choose the tests
@@ -78,26 +99,19 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: tools/test-impact/choose.sh vitest
 
-      # Pinned: "latest" asks the GitHub API, which rate-limits shared
-      # runners ("Failed to resolve latest Supabase CLI release"). A pinned
-      # version downloads the release asset directly. Keep in step with
-      # migrate.yml.
-      - uses: supabase/setup-cli@v1
-        if: steps.impact.outputs.db != 'false'
-        with:
-          version: 3.5.0
-
-      # supabase/config.toml turns off everything but the database, auth,
-      # the REST API and storage, and `start` applies supabase/migrations.
-      # The property tests reach nothing, so a run of only those skips it.
-      - name: Start Supabase
-        if: steps.impact.outputs.db != 'false'
-        run: supabase start
+      - name: Wait for Supabase
+        wait: supabase
 
       - name: Read the local keys
         if: steps.impact.outputs.db != 'false'
+        env:
+          STARTED: ${{ steps.supabase.outcome }}
         run: |
           set -euo pipefail
+          if [ "$STARTED" != success ]; then
+            echo "::error::Supabase did not start ($STARTED). The log is in the Start Supabase step."
+            exit 1
+          fi
           # These are the well-known local development keys, the same on
           # every machine, and they reach nothing outside this runner. They
           # are still masked and never printed, so a future change to this
@@ -133,5 +147,5 @@ jobs:
           fi
 
       - name: Stop Supabase
-        if: always() && steps.impact.outputs.db != 'false'
+        if: always()
         run: supabase stop --no-backup
