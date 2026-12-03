@@ -22,11 +22,12 @@ type PrimaryProps = {
  * with a black label. X-2 makes that yellow load-bearing, so the exact
  * control wins over the native one. See eng-notes.md.
  */
-export function PrimaryButton({ label, onPress, disabled, busy }: PrimaryProps) {
+export function PrimaryButton({ label, onPress, disabled, busy, testID }: PrimaryProps) {
   const inactive = disabled || busy;
 
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: Boolean(inactive), busy: Boolean(busy) }}
