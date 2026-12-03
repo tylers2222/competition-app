@@ -1,0 +1,21 @@
+# Starts the app again, signed in, and checks that Home shows a game that
+# starts tomorrow and no longer offers setup. The relaunch matters: Home stays
+# in the view hierarchy under the crew screen, so without it an assertion could
+# read the old Home. It also proves the game is on the server.
+appId: ${APP_ID}
+---
+- runScript: tomorrow.js
+- launchApp:
+    stopApp: true
+# "The game starts Fri 4 Dec." or pre-game's "Northside starts Friday 4 Dec.".
+- extendedWaitUntil:
+    visible: ".+ starts \\w+ ${output.tomorrow}.*"
+    timeout: 40000
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertNotVisible:
+    id: "setup-set-the-game"
+- assertNotVisible:
+    id: "setup-starts-row"
+# A game with no buy-in has no pot, so the pot choice does not open itself.
+- assertNotVisible: "The pot, .* each"

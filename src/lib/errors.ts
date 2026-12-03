@@ -43,6 +43,10 @@ export const MESSAGES = {
   gameNotRunning: 'This game is not running, so there is nothing to log today.',
   notInGame: 'You are not in a game yet.',
   cameraOff: 'Camera is off for this app. Turn it on in Settings, or choose a photo.',
+  /** C-1: the server refused the crew name the screen sent. */
+  invalidCrewName: 'Pick a name of 1 to 40 characters.',
+  /** C-4: only the owner replaces the link. */
+  notCrewOwner: 'Only the crew owner can replace the link.',
 } as const;
 
 /** "This invite no longer works. Ask {first name} for a new link." */

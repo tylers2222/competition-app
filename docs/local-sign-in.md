@@ -55,6 +55,11 @@ picks its person by the button's id, after `subflows/launch-fresh.yaml`:
 | `test-sign-in-challenges` | Home | Priya in Challenge Crew's running game with Tyler, Jonas and Dan. Waiting: a vote on challenging Jonas's sleep; proof to send for Priya's walk; the last vote on Tyler's sleep (two strikes are in); the unopened result of Jonas's walk (kept); Dan's request to see Priya's sleep; Jonas's sleep, shown to them; Dan's walk, declined. Those scores are from three days ago. Every other score with points can be challenged. |
 | `test-sign-in-ended` | Home, then the result opens itself | Priya in Ended Crew, with two ended games and a $20 pot. Jonas won the last one and Priya owes Jonas. Priya won the one before, and Jonas has marked that debt paid. |
 | `test-sign-in-pot` | Home, then the pot choice opens itself | Priya in Pot Crew with Jonas. The game starts tomorrow, with a $20 buy-in Priya has not chosen on. |
+| `test-sign-in-setup-new-crew` | No crew yet | A name, no crew and no invitation. Used by `start-a-crew.yaml`. |
+| `test-sign-in-setup-no-game` | Home, with the setup rows | A member, not the owner, of No Game Crew, which has no game. |
+| `test-sign-in-setup-game-set` | Home | A member of Game Set Crew, whose game starts in two days. |
+| `test-sign-in-setup-running` | Home | A member of Running Crew, whose game started today and repeats. |
+| `test-sign-in-setup-buy-in` | Home, with the setup rows | A member of Buy-in Crew, which has no game. The flow sets one with a buy-in. |
 
 A flow changes its person's state, so one person belongs to one flow. The seed
 runs once per CI job, and running it again resets everyone.

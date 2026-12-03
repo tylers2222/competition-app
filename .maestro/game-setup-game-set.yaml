@@ -1,0 +1,24 @@
+appId: ${APP_ID}
+name: Game setup, not offered when a game is set
+tags:
+  - game-setup
+---
+# Any member may set up a game, so the person who may not is one whose crew
+# already has one (G-1). Priya is in Game Set Crew, whose game starts in two
+# days (seed-test-user.sh). The day is not checked: the seed picked it, and this
+# flow may run after midnight.
+- runFlow: subflows/launch-fresh.yaml
+- extendedWaitUntil:
+    visible:
+      id: "test-sign-in-setup-game-set"
+    timeout: 20000
+- tapOn:
+    id: "test-sign-in-setup-game-set"
+- extendedWaitUntil:
+    visible: ".+ starts \\w+ \\d+ \\w+.*"
+    timeout: 40000
+- assertNotVisible:
+    id: "setup-set-the-game"
+- assertNotVisible:
+    id: "setup-starts-row"
+- takeScreenshot: 01-home-game-set

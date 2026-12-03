@@ -9,14 +9,16 @@ import {
   View,
 } from 'react-native';
 import { SymbolView } from 'expo-symbols';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 
 import { Avatar } from '@/components/Avatar';
 import { PrimaryButton } from '@/components/Buttons';
 import { Card, Footnote, SectionLabel } from '@/components/Card';
+import { CrewRow } from '@/components/CrewRow';
 import { PersonRow } from '@/components/PersonRow';
 import { RaceChart } from '@/components/RaceChart';
 import { Screen } from '@/components/Screen';
+import { SetupRows } from '@/components/SetupRows';
 import * as backend from '@/lib/backend';
 import {
   latestLine,
@@ -31,7 +33,9 @@ import { useFirstRun } from '@/lib/first-run-state';
 import { pushHealth } from '@/lib/health-sync';
 import { useLoad } from '@/lib/load';
 import { useNow } from '@/lib/now';
-import type { BoardPlayer, GameBoard, WaitingRow, WhatWaits } from '@/lib/scoring';
+import type { BoardPlayer, GameBoard, GameState, WaitingRow, WhatWaits } from '@/lib/scoring';
+import { SETUP_IDS } from '@/lib/test-ids';
+import { useSetup } from '@/lib/use-setup';
 import { MIN_TAP, color, space, text } from '@/theme/tokens';
 
 /**
@@ -70,7 +74,7 @@ export default function Home() {
     return { board, waits, urls };
   }, [key]);
 
-  const { data, failure, loading, refreshing, refresh } = useLoad(key ? load : null, true);
+  const { data, failure, loading, refreshing, refresh, reload } = useLoad(key ? load : null, true);
 
   const board = data?.board ?? null;
   const game = board?.game ?? null;
@@ -80,7 +84,27 @@ export default function Home() {
   const today = localDateOf(new Date(), zone);
   const now = useNow();
 
-  useOpensItself(data?.waits ?? null, game?.id ?? null);
+  useOpensItself(data?.waits ?? null, game?.id ?? null, reload);
+
+  // Section 5: setup shows when there is no game, or the last one ended. It
+  // waits for the board, so a running game never depends on `setup_view`.
+  const setup = useSetup(key, Boolean(board) && (!game || game.state === 'ended'), reload);
+
+  useReloadOnReturn(reload, game?.state ?? null);
+
+  // The one way to the crew screen, in every state: the invite, "Go again" and
+  // the cancel are there. A running game keeps its race on top, so the row is
+  // under "Latest" then.
+  const crewRow = board ? (
+    <CrewRow
+      board={board}
+      // A friend who joined after the end is in the crew and not in that game.
+      memberCount={game?.state === 'ended' ? setup.view?.crew?.member_count : undefined}
+      photoUrls={data?.urls ?? {}}
+    />
+  ) : null;
+
+  const running = game?.state === 'running';
 
   const openDay = useCallback(() => {
     if (key) router.push(`/your-day?crewId=${encodeURIComponent(key)}`);
@@ -89,14 +113,23 @@ export default function Home() {
   return (
     <Screen
       footer={
-        <PrimaryButton
-          label="Log a task"
-          // L-5: a task counts for a day of a running game, so before the
-          // start and after the end there is nothing to log.
-          disabled={game?.state !== 'running'}
-          // H-7: Log opens with no item chosen.
-          onPress={() => game && router.push(`/log?gameId=${encodeURIComponent(game.id)}`)}
-        />
+        setup.show ? (
+          <PrimaryButton
+            label="Set the game"
+            testID={SETUP_IDS.setTheGame}
+            busy={setup.busy}
+            onPress={setup.setTheGame}
+          />
+        ) : (
+          <PrimaryButton
+            label="Log a task"
+            // L-5: a task counts for a day of a running game, so before the
+            // start and after the end there is nothing to log.
+            disabled={!running}
+            // H-7: Log opens with no item chosen.
+            onPress={() => game && router.push(`/log?gameId=${encodeURIComponent(game.id)}`)}
+          />
+        )
       }>
       <ScrollView
         contentContainerStyle={styles.body}
@@ -117,9 +150,13 @@ export default function Home() {
             <View style={styles.head}>
               <View style={styles.headText}>
                 <Text style={styles.title} accessibilityRole="header">
-                  {board.crew.name}
+                  {game ? board.crew.name : 'No game yet'}
                 </Text>
-                <Standing board={board} onPress={openDay} />
+                {game ? (
+                  <Standing board={board} onPress={openDay} />
+                ) : (
+                  <Text style={styles.standing}>Set the next one for {board.crew.name}.</Text>
+                )}
               </View>
 
               {/* J4.4 opens from your own face. */}
@@ -137,6 +174,10 @@ export default function Home() {
               </Pressable>
             </View>
 
+            {running ? null : crewRow}
+
+            <SetupRows setup={setup} />
+
             {game ? (
               <RaceChart game={game} players={board.players} me={board.me} today={today} />
             ) : null}
@@ -151,28 +192,33 @@ export default function Home() {
               </Card>
             ) : null}
 
-            <SectionLabel>Latest</SectionLabel>
-            <Card>
-              {latestOrder(board).map(player => (
-                <PersonRow
-                  key={player.user_id}
-                  firstName={player.first_name}
-                  photoUrl={player.photo_path ? data?.urls[player.photo_path] : null}
-                  name={player.user_id === board.me ? 'You' : player.first_name ?? 'Them'}
-                  subtitle={latestLine(player.latest, new Date(), zone)}
-                  points={player.latest ? pointsText(player.latest.points) : null}
-                  // H-6: your row opens Your day, anyone else's their game.
-                  onPress={() =>
-                    player.user_id === board.me
-                      ? openDay()
-                      : game &&
-                        router.push(
-                          `/member?gameId=${encodeURIComponent(game.id)}&userId=${encodeURIComponent(player.user_id)}`,
-                        )
-                  }
-                />
-              ))}
-            </Card>
+            {game ? (
+              <>
+                <SectionLabel>Latest</SectionLabel>
+                <Card>
+                  {latestOrder(board).map(player => (
+                    <PersonRow
+                      key={player.user_id}
+                      firstName={player.first_name}
+                      photoUrl={player.photo_path ? data?.urls[player.photo_path] : null}
+                      name={player.user_id === board.me ? 'You' : player.first_name ?? 'Them'}
+                      subtitle={latestLine(player.latest, new Date(), zone)}
+                      points={player.latest ? pointsText(player.latest.points) : null}
+                      // H-6: your row opens Your day, anyone else's their game.
+                      onPress={() =>
+                        player.user_id === board.me
+                          ? openDay()
+                          : router.push(
+                              `/member?gameId=${encodeURIComponent(game.id)}&userId=${encodeURIComponent(player.user_id)}`,
+                            )
+                      }
+                    />
+                  ))}
+                </Card>
+              </>
+            ) : null}
+
+            {running ? crewRow : null}
           </>
         ) : null}
 
@@ -283,12 +329,42 @@ function rowKey(row: WaitingRow): string {
  *
  * One takeover per mount, whichever comes first. A game that has ended has no
  * open pot window, so the two never both apply to the same game anyway.
+ *
+ * Only while Home is in front: Home also reloads under other screens, and
+ * after "Set the game" the one in front is the invite. An answer that arrives
+ * then is not kept for later, because the game may be cancelled or the choice
+ * made before the person is back. Coming back asks again.
  */
-function useOpensItself(waits: WhatWaits | null, gameId: string | null) {
+function useOpensItself(waits: WhatWaits | null, gameId: string | null, reload: () => void) {
   const opened = useRef(false);
+  const inFront = useRef(false);
+  const missed = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      inFront.current = true;
+
+      if (missed.current) {
+        missed.current = false;
+        reload();
+      }
+
+      return () => {
+        inFront.current = false;
+      };
+    }, [reload]),
+  );
 
   useEffect(() => {
     if (!gameId || !waits || opened.current) return;
+
+    if (!waits.result_unseen && !waits.pot_choice_unseen) return;
+
+    if (!inFront.current) {
+      missed.current = true;
+
+      return;
+    }
 
     if (waits.result_unseen) {
       opened.current = true;
@@ -305,6 +381,34 @@ function useOpensItself(waits: WhatWaits | null, gameId: string | null) {
       router.push(`/pot?gameId=${encodeURIComponent(gameId)}`);
     }
   }, [gameId, waits]);
+}
+
+/**
+ * Home stays mounted under the crew screen, so a cancel there leaves a board
+ * that is a game out of date. The first focus is the mount's own, which the
+ * loader already covers, and a running game cannot be cancelled, so neither
+ * reloads. The quiet reload is used, because nobody pulled anything down.
+ */
+function useReloadOnReturn(reload: () => void, state: GameState | null) {
+  const returned = useRef(false);
+  // A ref, so a change of state while Home is in front is not a new focus.
+  const latest = useRef(state);
+
+  useEffect(() => {
+    latest.current = state;
+  }, [state]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!returned.current) {
+        returned.current = true;
+
+        return;
+      }
+
+      if (latest.current !== 'running') reload();
+    }, [reload]),
+  );
 }
 
 /**

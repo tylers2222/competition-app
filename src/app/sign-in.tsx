@@ -190,6 +190,7 @@ const styles = StyleSheet.create({
   },
   testPeople: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
   },
   testPerson: {

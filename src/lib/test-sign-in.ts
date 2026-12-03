@@ -39,7 +39,18 @@ export const TEST_SIGN_IN: TestSignIn | null =
         password: 'local-sign-in-test-password',
         label: 'Sign in as test user',
         testID: 'test-sign-in-button',
-        people: ['home', 'challenges', 'ended', 'pot', 'no-name'].map(key => ({
+        people: [
+          'home',
+          'challenges',
+          'ended',
+          'pot',
+          'no-name',
+          'setup-new-crew',
+          'setup-no-game',
+          'setup-game-set',
+          'setup-running',
+          'setup-buy-in',
+        ].map(key => ({
           label: key,
           testID: `test-sign-in-${key}`,
           email: `${key}@local-sign-in.test`,

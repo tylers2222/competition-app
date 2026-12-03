@@ -11,6 +11,7 @@
  * object, so their `Returns` are the shapes `scoring.ts` holds rather than a
  * loose `Json`. One contract, one set of types, read by both files.
  */
+import type { SetupView } from './game-setup';
 import type {
   AnswerRequestResult,
   AskChallengeResult,
@@ -469,6 +470,53 @@ export type Database = {
       past_games: {
         Args: { p_crew_id: string };
         Returns: PastGames;
+      };
+
+      // ---- game setup (supabase/migrations/20261203120000_game_setup.sql).
+      // The writes return a status row, as the first-run writes do; the one
+      // reader returns a jsonb object, as the home readers do.
+
+      create_crew: {
+        Args: {
+          p_name: string;
+          p_birth_year: number | null;
+          p_sex: string | null;
+          p_weight_kg: number | null;
+          p_goal: string | null;
+        };
+        Returns: {
+          status: string;
+          crew_id: string | null;
+          invite_code: string | null;
+        }[];
+      };
+      set_up_game: {
+        Args: {
+          p_crew_id: string;
+          p_first_day: string;
+          p_last_day: string;
+          p_buy_in_cents: number;
+          p_currency: string;
+          p_repeats: boolean;
+          p_time_zone: string;
+        };
+        Returns: { status: string; game_id: string | null }[];
+      };
+      cancel_game: {
+        Args: { p_game_id: string };
+        Returns: string;
+      };
+      set_game_repeats: {
+        Args: { p_game_id: string; p_repeats: boolean };
+        Returns: string;
+      };
+      replace_crew_invite: {
+        Args: { p_crew_id: string };
+        Returns: { status: string; code: string | null }[];
+      };
+      setup_view: {
+        Args: { p_crew_id: string };
+        Returns: SetupView;
       };
     };
     Enums: { [_ in never]: never };

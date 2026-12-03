@@ -42,7 +42,7 @@ export function PersonRow({
       {place ? (
         <Text style={[styles.place, place.winner && styles.placeWinner]}>{place.text}</Text>
       ) : null}
-      <Avatar firstName={firstName} photoUrl={photoUrl} size={FACE} />
+      <Avatar firstName={firstName} photoUrl={photoUrl} size={FACE} onRaised={highlight} />
       <View style={styles.labels}>
         <Text style={styles.name}>{name}</Text>
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}

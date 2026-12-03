@@ -15,6 +15,8 @@ import {
   QUESTION_STEPS,
   allowsRoute,
   backDestinationFor,
+  crewHref,
+  crewWelcomeHref,
   guardFor,
   hrefFor,
   loadStatusAfter,
@@ -31,16 +33,24 @@ const FRESH: LaunchFacts = {
   inCrew: false,
   lastCrewId: null,
   invitationCount: 0,
-  pendingJoin: null,
+  pendingChoice: null,
   photoStepDone: false,
   healthAsked: false,
 };
 
 const PENDING_JOIN = {
+  kind: 'join',
   openingId: 'opening-1',
   crewId: 'crew-1',
   crewName: 'The Lads',
   inviterFirstName: 'Tyler',
+  step: 'weight',
+} as const;
+
+/** C-1: the other half of the same slot. Start a crew, answers not in yet. */
+const PENDING_CREATE = {
+  kind: 'create',
+  name: 'Northside',
   step: 'weight',
 } as const;
 
@@ -61,13 +71,13 @@ const ROWS: readonly { row: string; facts: LaunchFacts; opens: Destination }[] =
     opens: { screen: 'invitations' },
   },
   {
-    row: 'Signed in, not in a crew, with no invitations → screen 2b',
+    row: 'Signed in, not in a crew, with no invitations → No crew yet',
     facts: { ...FRESH, signedIn: true, hasName: true },
-    opens: { screen: 'enter-code' },
+    opens: { screen: 'no-crew' },
   },
   {
     row: 'Chose Join, and the answers are not saved yet → the question they left',
-    facts: { ...FRESH, signedIn: true, hasName: true, invitationCount: 1, pendingJoin: PENDING_JOIN },
+    facts: { ...FRESH, signedIn: true, hasName: true, invitationCount: 1, pendingChoice: PENDING_JOIN },
     opens: { screen: 'question', step: 'weight' },
   },
   {
@@ -127,18 +137,58 @@ describe('the launch table of SPEC section 3', () => {
     expect(allowsRoute({ screen: 'sign-in' }, routeFromPath('/join/K7QM4WTR'))).toBe(true);
   });
 
-  it('a pending join reopens whichever question they left', () => {
-    for (const step of QUESTION_STEPS) {
-      const facts: LaunchFacts = {
-        ...FRESH,
-        signedIn: true,
-        hasName: true,
-        invitationCount: 1,
-        pendingJoin: { ...PENDING_JOIN, step },
-      };
+  it('a pending choice reopens whichever question they left, join or create', () => {
+    for (const pending of [PENDING_JOIN, PENDING_CREATE]) {
+      for (const step of QUESTION_STEPS) {
+        const facts: LaunchFacts = {
+          ...FRESH,
+          signedIn: true,
+          hasName: true,
+          invitationCount: 1,
+          pendingChoice: { ...pending, step },
+        };
 
-      expect(routeForLaunch(facts)).toEqual({ screen: 'question', step });
+        expect(routeForLaunch(facts)).toEqual({ screen: 'question', step });
+      }
     }
+  });
+
+  /**
+   * C-2 and C-5: a crew was made, so the questions are behind them whatever
+   * the phone still remembers, and the flow carries on into the photo step.
+   */
+  it('ignores a pending choice once they are in a crew', () => {
+    fc.assert(
+      fc.property(fc.constantFrom(PENDING_JOIN, PENDING_CREATE), pending => {
+        expect(
+          routeForLaunch({
+            ...FRESH,
+            signedIn: true,
+            hasName: true,
+            inCrew: true,
+            lastCrewId: 'crew-1',
+            pendingChoice: pending,
+          }),
+        ).toEqual({ screen: 'photo' });
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  /** The two crew-making screens are reachable exactly before a crew. */
+  it('opens the crew-making screens only to someone with no crew', () => {
+    for (const route of ['no-crew', 'name-crew'] as const) {
+      expect(allowsRoute({ screen: 'no-crew' }, route)).toBe(true);
+      expect(allowsRoute({ screen: 'invitations' }, route)).toBe(true);
+      expect(allowsRoute({ screen: 'question', step: 'weight' }, route)).toBe(true);
+      expect(allowsRoute({ screen: 'name-crew' }, route)).toBe(true);
+      expect(allowsRoute({ screen: 'sign-in' }, route)).toBe(false);
+      expect(allowsRoute({ screen: 'name' }, route)).toBe(false);
+    }
+
+    // The code entry stays reachable from both, as it is today.
+    expect(allowsRoute({ screen: 'no-crew' }, 'enter-code')).toBe(true);
+    expect(allowsRoute({ screen: 'home', crewId: 'crew-1' }, 'enter-code')).toBe(true);
   });
 
   it('signing out is the one row that answers whatever else is true', () => {
@@ -180,6 +230,8 @@ describe('the route guard reads the same table', () => {
       'name',
       'invitations',
       'enter-code',
+      'no-crew',
+      'name-crew',
       'question',
       'photo',
       'health',
@@ -240,6 +292,9 @@ describe('the route guard reads the same table', () => {
       // profile, and joining another crew skips them.
       expect(allowsRoute(destination, 'question')).toBe(false);
       expect(allowsRoute(destination, 'name')).toBe(false);
+      // C-5: and neither is making a crew, because Home cannot switch crews.
+      expect(allowsRoute(destination, 'no-crew')).toBe(false);
+      expect(allowsRoute(destination, 'name-crew')).toBe(false);
     }
 
     expect(
@@ -288,6 +343,8 @@ describe('the route guard reads the same table', () => {
     expect(routeFromPath('/past-games?crewId=c')).toBe('past-games');
     expect(routeFromPath('/join/K7QM4WTR')).toBe('join');
     expect(routeFromPath('/enter-code')).toBe('enter-code');
+    expect(routeFromPath('/no-crew')).toBe('no-crew');
+    expect(routeFromPath('/name-crew')).toBe('name-crew');
     expect(routeFromPath('/whatever-this-is')).toBe('unknown');
   });
 
@@ -395,18 +452,59 @@ describe('Home replaces screen 8 as where a launch lands', () => {
     expect(allowsRoute({ screen: 'home', crewId: 'crew-1' }, 'crew')).toBe(true);
     expect(allowsRoute({ screen: 'health' }, 'crew')).toBe(true);
   });
+
+  /**
+   * The crew route has two entries: the plain one the game screens open,
+   * and first-run's "You're in". Both are the same guarded route, and only
+   * the second carries the param that picks that screen.
+   */
+  it('tells the two crew entries apart by the param, not the route', () => {
+    fc.assert(
+      fc.property(fc.string({ minLength: 1, maxLength: 40 }), crewId => {
+        const plain = crewHref(crewId);
+        const welcome = crewWelcomeHref(crewId);
+
+        expect(routeFromPath(plain)).toBe('crew');
+        expect(routeFromPath(welcome)).toBe('crew');
+        expect(plain).toContain(encodeURIComponent(crewId));
+        expect(welcome).toContain(encodeURIComponent(crewId));
+        expect(plain).not.toContain('welcome=');
+        expect(welcome).toContain('welcome=1');
+      }),
+      { numRuns: 200 },
+    );
+  });
 });
 
 describe('Back from a question', () => {
   it('goes to the question before it', () => {
-    expect(backDestinationFor('sex', 0)).toEqual({ screen: 'question', step: 'birth-year' });
-    expect(backDestinationFor('weight', 0)).toEqual({ screen: 'question', step: 'sex' });
-    expect(backDestinationFor('goal', 0)).toEqual({ screen: 'question', step: 'weight' });
+    for (const pending of [null, PENDING_JOIN, PENDING_CREATE]) {
+      expect(backDestinationFor('sex', 0, pending)).toEqual({ screen: 'question', step: 'birth-year' });
+      expect(backDestinationFor('weight', 0, pending)).toEqual({ screen: 'question', step: 'sex' });
+      expect(backDestinationFor('goal', 0, pending)).toEqual({ screen: 'question', step: 'weight' });
+    }
   });
 
   it('goes from birth year to the screen Join was tapped on', () => {
-    expect(backDestinationFor('birth-year', 2)).toEqual({ screen: 'invitations' });
-    expect(backDestinationFor('birth-year', 0)).toEqual({ screen: 'enter-code' });
+    expect(backDestinationFor('birth-year', 2, PENDING_JOIN)).toEqual({ screen: 'invitations' });
+    expect(backDestinationFor('birth-year', 0, PENDING_JOIN)).toEqual({ screen: 'no-crew' });
+    expect(backDestinationFor('birth-year', 2, null)).toEqual({ screen: 'invitations' });
+    expect(backDestinationFor('birth-year', 0, null)).toEqual({ screen: 'no-crew' });
+  });
+
+  /**
+   * C-1: the questions after Name your crew go back to it, whatever
+   * invitations happen to be on the account, and it prefills the kept name.
+   */
+  it('goes from birth year back to Name your crew while a create is pending', () => {
+    fc.assert(
+      fc.property(fc.nat({ max: 8 }), invitationCount => {
+        expect(backDestinationFor('birth-year', invitationCount, PENDING_CREATE)).toEqual({
+          screen: 'name-crew',
+        });
+      }),
+      { numRuns: 100 },
+    );
   });
 });
 
@@ -422,6 +520,8 @@ describe('nothing routes until a load succeeds', () => {
     'name',
     'invitations',
     'enter-code',
+    'no-crew',
+    'name-crew',
     'question',
     'photo',
     'health',

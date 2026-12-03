@@ -97,6 +97,56 @@ const rest = async (method, path, body, token = SERVICE_ROLE_KEY) => {
   // launch table asks for one), nothing else is answered.
   await rest('PATCH', `/users?id=eq.${userId}`, { first_name: 'Test', last_name: 'User' }, session.access_token);
 
+  // ---- The people of the game-setup flows (.maestro/game-setup-*.yaml and start-a-crew.yaml). Each
+  // is signed in by one flow only, because a flow changes its person's state.
+  //   setup-new-crew  a name, no crew and no invitation: No crew yet.
+  //   setup-no-game   a member, not the owner, of No Game Crew: Home, no game.
+  //   setup-game-set  a member of Game Set Crew, whose game starts in two days,
+  //                   so it has not started in a run that crosses midnight.
+  //   setup-running   a member of Running Crew, whose game runs and repeats.
+  //   setup-buy-in    a member of Buy-in Crew, which has no game.
+  // "Maestro Crew" is the crew the first flow creates, deleted for a rerun.
+  const setupMail = (key) => `setup-${key}@local-sign-in.test`;
+  for (const name of ['No Game Crew', 'Game Set Crew', 'Running Crew', 'Buy-in Crew', 'Maestro Crew']) {
+    await rest('DELETE', `/crews?name=eq.${encodeURIComponent(name)}`);
+  }
+  for (const u of (await listUsers()).filter((u) => /^setup-.*@local-sign-in\.test$/.test(u.email ?? ''))) {
+    await call('DELETE', `/admin/users/${u.id}`);
+  }
+  const setupZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const setupPerson = async (key, name, onboarded) => {
+    const id = await makeUser(setupMail(key), TEST_PASSWORD);
+    const done = onboarded ? new Date().toISOString() : null;
+    await rest('PATCH', `/users?id=eq.${id}`, { first_name: name, last_name: 'Test', timezone: setupZone,
+      photo_step_done_at: done, healthkit_connected_at: done });
+    if (onboarded) {
+      await rest('POST', '/user_profiles', { user_id: id, birth_year: 1990, sex: 'male', weight_kg: 80, goal: 'cut' });
+    }
+    return id;
+  };
+  await setupPerson('new-crew', 'Robin', false);
+  const setupOwner = await setupPerson('owner', 'Sam', true);
+  const setupCrew = async (name, memberId) => {
+    const [made] = await rest('POST', '/crews', { name });
+    await rest('POST', '/crew_members', [{ crew_id: made.id, user_id: setupOwner, role: 'owner' },
+      { crew_id: made.id, user_id: memberId, role: 'member' }]);
+    await rest('POST', '/crew_invites', { crew_id: made.id, created_by_user_id: setupOwner });
+    return made.id;
+  };
+  await setupCrew('No Game Crew', await setupPerson('no-game', 'Priya', true));
+  await setupCrew('Buy-in Crew', await setupPerson('buy-in', 'Priya', true));
+  const setCrewId = await setupCrew('Game Set Crew', await setupPerson('game-set', 'Priya', true));
+  const runningCrewId = await setupCrew('Running Crew', await setupPerson('running', 'Priya', true));
+  const today = new Date();
+  const setupMidnight = (offset) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset).toISOString();
+  for (const [crewId, first] of [[setCrewId, 2], [runningCrewId, 0]]) {
+    const [made] = await rest('POST', '/games', { crew_id: crewId, starts_at: setupMidnight(first),
+      ends_at: setupMidnight(first + 7), repeats: true });
+    const started = await rest('POST', '/rpc/start_game', { p_game_id: made.id, p_time_zone: setupZone });
+    if (started?.status !== 'ok') throw new Error(`start_game for a game-setup crew answered ${JSON.stringify(started)}`);
+  }
+  console.log('Seeded the people of the game-setup flows: setup-new-crew, setup-no-game, setup-game-set, setup-running, setup-buy-in');
+
   // One open invitation, so screen 2 has a card to join: an inviter who owns
   // a crew with a game, an invite code, and the code opened by the test user
   // through open_invite, as the app does when a link is opened.

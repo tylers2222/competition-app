@@ -51,7 +51,7 @@ which the app's API does not reach.
 
 | Entity | Why it exists |
 |---|---|
-| `games` | One competition period of one crew, with the start and end chosen when the game is set up. When `repeats` is true, the next game starts when this one ends, with the same length, and points to it through `previous_game_id`. `voided` is the owner's week reset (risks: "a way back"). Nothing is deleted, so past games stay as history (job 5.6). |
+| `games` | One competition period of one crew, with the start and end chosen when the game is set up, and `created_by_user_id` for the person who set it up. When `repeats` is true, the next game starts when this one ends and runs the same number of local days, and points to it through `previous_game_id`. `voided` is the owner's week reset and a game cancelled before it started (risks: "a way back"). Nothing is deleted, so past games stay as history (job 5.6). |
 | `game_participants` | Who plays in a game, and the frozen result per person: `final_points`, `final_rank` and `outcome`. One row per person, instead of a `winner_id` on the game, so shared titles fit. |
 
 Tyler's decisions (2026-11-28):
@@ -127,7 +127,7 @@ The frozen targets of a game that is already running are safe either way. The ru
 
 #### What `start_game()` does not yet do
 
-The contract migration (`20261130140000_target_evidence.sql`) left `start_game()` unchanged. `20261130150000_approved_targets.sql` changes one thing: a rule with a per-kg part gives no target to a profile with no weight. Neither migration teaches it age or period. It picks a person's rule by sex and goal only, orders by how specific those two are, and takes the first row. It reads neither `age_min` nor `period`. So:
+The contract migration (`20261130140000_target_evidence.sql`) left `start_game()` unchanged. `20261130150000_approved_targets.sql` changes one thing: a rule with a per-kg part gives no target to a profile with no weight. `20261203130000_game_setup_rules.sql` splits its body into two helpers and changes nothing about how a rule is picked. None of them teaches it age or period. It picks a person's rule by sex and goal only, orders by how specific those two are, and takes the first row. It reads neither `age_min` nor `period`. So:
 
 - A second age band for the same version, item, sex and goal is legal in the table but invisible to the scorer. It would pick whichever row sorted first, which is by `id`, which is arbitrary. A 25-year-old could be given the 65-and-over target.
 - A rule with period `week` would be scored as if its number were a day's. "3 sessions a week" would be read as 3 sessions a day.
@@ -323,15 +323,115 @@ writes: who plays, from when, and in which zone.
 
 `games` also gains `buy_in_cents`, `currency`, `repeats`, `previous_game_id`
 and `results_frozen_at`. The buy-in is money, so it is cents and not a
-decimal; setup writes it, and no app path may (P-4, B-13). `repeats` and
+decimal. `public.set_up_game()` writes it once, when the game is created; no
+path changes it after that, and the app has no direct write to `games` at all
+(game setup, below). `repeats` and
 `previous_game_id` are step 2's "games run back to back": at the end time the
-next game exists, with the same length and the same buy-in, and its targets are
-frozen from each player's profile as it stands then — which is how a change to
-a goal or a weight counts from the next game (Y-1).
+next game exists, with the same buy-in and the same number of local days, and
+its targets are frozen from each player's profile as it stands then, which is
+how a change to a goal or a weight counts from the next game (Y-1).
 
 The challenge stage lengths, the data request answer window and the pot choice
 window are columns of `scoring_settings`, pinned per game by
 `games.scoring_version` like every other sample.
+
+### Game setup (2026-12-03)
+
+This lets the app make a crew, an invite and a game with no service key. The
+rules are in `~/scratch/game-setup/SPEC.md`; the screens and their testIDs are
+in [`game-setup.md`](game-setup.md). The contract is
+`supabase/migrations/20261203120000_game_setup.sql` and the rules behind it are
+`supabase/migrations/20261203130000_game_setup_rules.sql`.
+
+What changes in the tables:
+
+| Change | Why |
+|---|---|
+| `games.created_by_user_id` | Who set the game up. Null for a game a script or the repeat made, which have no person behind them. `cancel_game` needs it: only the creator or the crew's owner may cancel (SPEC 3a). |
+| No index for "one working link" | C-3 is a rule, and live data may hold several live invites of one crew, so a unique index would refuse to apply. The functions hold it instead: `create_crew` makes one link, and `replace_crew_invite` revokes every live link of the crew and makes one new one. Both run under the crew lock. |
+| No column for "one game at a time" | G-1 is a check across rows, which this model keeps as an app rule. `set_up_game` enforces it under a `for update` lock on the crew row, the way `join_crew` enforces "at most 8 members". A `games` row with no `first_day` has never been set up and does not count as a game, so it must not block setup. |
+
+`games.voided_at` now means two things: the owner's week reset, and a game
+cancelled before it started (G-8). A cancelled game is not in past games.
+
+The six functions the app calls. All are `security definer`, `set search_path
+= ''`, closed to every role, then granted to `authenticated` only. Each name is
+also in `APP_CALLABLE` in `tests/integration/scoring-access.test.ts`.
+
+| Function | Arguments | Returns | Refusals (SPEC 6) | May call |
+|---|---|---|---|---|
+| `create_crew` | `p_name text, p_birth_year int, p_sex text, p_weight_kg numeric, p_goal text` | `table (status text, crew_id uuid, invite_code text)` | `already_in_crew` (C-5, or the same tap twice: `crew_id` is the crew they are in, and Home opens on it), `invalid_name` | any signed-in person |
+| `set_up_game` | `p_crew_id uuid, p_first_day date, p_last_day date, p_buy_in_cents int, p_currency text, p_repeats boolean, p_time_zone text` | `table (status text, game_id uuid)` | `not_member`, `game_exists` (G-1; `game_id` is the game that won), `start_passed` (G-3), `invalid_dates` (G-2, G-4), `invalid_buy_in` (G-5), `unknown_time_zone` | any member |
+| `cancel_game` | `p_game_id uuid` | `text` | `not_found` (no such game, or the caller is not in its crew), `not_allowed` (a member who is neither the creator nor the owner), `already_started` | the creator or the crew's owner |
+| `set_game_repeats` | `p_game_id uuid, p_repeats boolean` | `text` | `not_found`, `game_over` | any member |
+| `replace_crew_invite` | `p_crew_id uuid` | `table (status text, code text)` | `not_found`, `not_allowed` | the crew's owner (C-4) |
+| `setup_view` | `p_crew_id uuid` | `jsonb` | none; a non-member gets `crew` null and every flag false | any signed-in person |
+
+#### How each rule is held
+
+**Setup.** `set_up_game` checks the membership, locks the crew row, then runs
+`close_due_days` for each game of the crew that has ended and has no
+`results_frozen_at`. That is how a repeating game's successor exists before the
+G-1 check, instead of a second game being written beside it. Then G-1, then the
+zone, the dates, the start date and the buy-in. A missing date or buy-in is a
+refusal. The dates are the facts the game keeps: `starts_at` is midnight of the
+first day and `ends_at` is midnight after the last, both in the game's zone. A
+null currency is `USD`, and a currency that is not three letters is
+`invalid_buy_in`, because an amount and its currency are one input. Last it
+calls `start_game()`, so the days, the players and the targets exist from the
+moment of setup and the start date is what starts the game (SPEC 3e). An answer
+other than `ok` raises, so a game this server cannot run saves nothing.
+
+**Who plays.** `join_crew` adds the person who joins to the crew's one live
+game, as a player with targets (W-1, SPEC 9.6). It adds that one person and
+does not re-run `start_game`, which would also fill in a target another player
+is missing in the middle of a game. A friend who joins before the start plays
+from the first day; one who joins a running game scores from their join day.
+
+**The targets.** They freeze at the start, not at setup (W-3, SPEC 9.7). A
+trigger on `user_profiles` recomputes that person's targets for the games of
+theirs that have not started yet, and never touches a running game. So the last
+write before `starts_at` is the one that stands, with no clock job that could
+miss a midnight. It deletes the old rows and freezes again rather than updating
+them, because a change can take a target away: a profile that loses its weight
+loses every target that needs one.
+
+**The repeat.** The next game runs the same number of local days when the game
+it repeats ends on a day boundary in its own zone, which is every game
+`set_up_game` writes (SPEC 9.8). Counted in hours, as it was, a clock change
+inside the next game's window moved its end off midnight and gave one local day
+to two games. A game whose end was moved by hand keeps the old arithmetic.
+`finish_due_games` also makes no successor when the crew already has a live
+game, which is G-1 from the other side.
+
+**`start_game`.** Unchanged in signature, answer, grant and behaviour, and
+still `service_role` only, which is why the app never needs execute on it. Its
+body is now two internal helpers, `add_players` and `freeze_targets`, each of
+which can run for one person: that is what the late joiner and the trigger
+call. They are granted to nobody, as is `crew_live_game`, the one definition of
+"the crew's game that is upcoming or running, set up, and not cancelled".
+
+`setup_view` is the one reader both Home and the crew screen use for what
+`game_board` does not already give them: the invite code, the buy-in, the
+currency, the repeat flag and what this caller is allowed to do. Its shape is
+`SetupView` in `src/lib/game-setup.ts`. It is `stable`, so it closes nothing
+itself; `game_board`, which Home calls beside it, is the read that runs the
+close.
+
+Two answers differ from the contract's comments:
+
+1. `set_game_repeats` answers `not_found`, not `not_allowed`, to a caller who
+   is not in the game's crew, so a game in somebody else's crew cannot be told
+   from one that does not exist (B-1). Nothing answers its `not_allowed`.
+   `cancel_game` answers `not_found` to an outsider for the same reason, and
+   keeps `not_allowed` for the member who is neither the creator nor the owner.
+2. A `set_up_game` with no `p_repeats` is taken as on, because the repeat is on
+   when setup opens (G-6). A `set_game_repeats` with no position raises: there
+   is no default for turning a switch to nothing.
+
+One thing this section still does **not** decide: the buy-in the setup rows
+open on ($0 or $10) is with Tyler. There is no default in the database, in
+`src/` or here. The screen always sends an amount.
 
 ## Step 7: sign-in
 

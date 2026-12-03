@@ -13,6 +13,15 @@ Verified facts about the libraries and tools in this app. One heading per librar
 - `npx expo export --platform ios` bundles the JavaScript and the assets with no native toolchain, so it runs on `ubuntu-latest` and takes about a minute. It writes `dist/`. `EXPO_PUBLIC_*` values are inlined into the bundle but no module is executed, so placeholders are enough to bundle. Source: the Bundle job of competition-app PR #6 (run 46212864562), and https://docs.expo.dev/more/expo-cli.md. Checked 29 Nov 2026.
 - `app.json` has no `ios.bundleIdentifier` yet. The Maestro workflow sets `dev.competition.app.ci` on the runner only, until Tyler picks the real one.
 
+## expo-clipboard (58.0.4, with SDK 58)
+
+- `Clipboard.setStringAsync(text, options?)` returns `Promise<boolean>`, not void: "On web, this returns a promise that fulfills to a boolean value indicating whether or not the string was saved to the user's clipboard. On iOS and Android, the promise always resolves to `true`." So on a phone the boolean says nothing and the "Copied" state hangs off the call not throwing. Read back with `getStringAsync(options?)`. There is no `isAvailableAsync`; the only availability flag is `isPasteButtonAvailable`, which is about `ClipboardPasteButton` (iOS 16+) alone. Source: https://docs.expo.dev/versions/v58.0.0/sdk/clipboard/ and `node_modules/expo-clipboard/build/Clipboard.d.ts` of 58.0.4, which agree. Checked 3 Dec 2026.
+- It is a native module, so a development or TestFlight build made before it was added needs a rebuild. React Native's own `Clipboard` is deprecated. Same page, 3 Dec 2026.
+
+## React Native Share (0.88.1)
+
+- `Share.share(content, options?)` resolves, it does not reject, when the person closes the sheet: the result is `{ action: 'dismissedAction' }` on iOS, and on Android it always resolves with `sharedAction`. So a dismissed share sheet is not an error and `src/components/CrewInvite.tsx` reports nothing for it; only a thrown error is a failure. `ShareContent` needs at least one of `url` and `message`. Source: `react-native@0.88.1` `types_generated/Libraries/Share/Share.d.ts`, read in this repo. Checked 3 Dec 2026.
+
 ## expo-router (SDK 58)
 
 - `router.canGoBack()` can return a stale value during render. To show or hide something, use the `useCanGoBack()` hook; call `router.canGoBack()` only in an effect or event handler. Source: the warning text in `node_modules/expo-router/build/global-state/router.js`, and Maestro run 47077848730, where the pushed screen had no back button. Checked 3 Dec 2026.
@@ -135,6 +144,12 @@ Read from the published package (`lib/typescript/**`, `ios/*.swift`) for `@kings
 ## maestro-runner (test impact)
 
 - `maestro-runner test` (like `maestro test`) takes one or more flow files or folders (`<flowFiles>...`). A folder runs the flow files at its top level, so `.maestro/subflows/` is not run on its own. Source: https://docs.maestro.dev/maestro-cli/maestro-cli-commands-and-options.md (30 Nov 2026).
+
+## expo-localization (SDK 58, 58.0.5)
+
+- `getCalendars()` returns a non-empty array and its first entry's `timeZone` is "the time zone identifier for the calendar", `string | null`, null only on Web. Source: https://docs.expo.dev/versions/v58.0.0/sdk/localization.md (3 Dec 2026). Game setup sends the creator's zone (SPEC 3d), so `use-setup.ts` reads `getCalendars()[0].timeZone` at the press and falls back to `Intl.DateTimeFormat().resolvedOptions().timeZone`, which is the browser's zone on the one platform that answers null.
+- `getLocales()[0].currencyCode` is the ISO 4217 code, `string | null`. **On iOS it follows the Region setting under Language & Region, not the current locale in the list** — `languageCurrencyCode` is the locale's one, and the docs say to prefer `currencyCode` for internationalization. On Android the two are equal; on Web both are null. Source: same page (3 Dec 2026). G-5 asks for "the currency for the phone's region, or USD if it gives none", which is `currencyCode ?? 'USD'`.
+- Both are also hooks, `useCalendars()` and `useLocales()`, which re-render when the phone's setting changes. Setup does not use them: the zone and the currency are read when the game is created and then fixed on it, so a mid-screen change must not quietly alter what a person already read on the rows.
 
 ## @supabase/supabase-js (2.119.2), a call that cannot reach the server
 

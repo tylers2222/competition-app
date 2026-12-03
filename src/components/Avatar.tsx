@@ -11,13 +11,15 @@ type Props = {
   size: number;
   /** Screens 8 and P draw the large circle with the yellow ring. */
   ring?: boolean;
+  /** On a raised row, where the usual grey circle would not show. */
+  onRaised?: boolean;
 };
 
 /**
  * X-8: a member's selfie cut to a circle, or their initials in white on the
  * raised grey when they have none.
  */
-export function Avatar({ firstName, lastInitial, photoUrl, size, ring }: Props) {
+export function Avatar({ firstName, lastInitial, photoUrl, size, ring, onRaised }: Props) {
   const initials = initialsOf(firstName, lastInitial);
 
   const circle = {
@@ -34,6 +36,7 @@ export function Avatar({ firstName, lastInitial, photoUrl, size, ring }: Props) 
       style={[
         circle,
         styles.base,
+        onRaised && styles.onRaised,
         ring && { borderWidth: Math.max(3, size * 0.035), borderColor: color.tint },
       ]}>
       {photoUrl ? (
@@ -53,6 +56,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  onRaised: {
+    backgroundColor: color.cell,
   },
   image: {
     position: 'absolute',

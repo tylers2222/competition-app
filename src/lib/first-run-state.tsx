@@ -10,7 +10,7 @@ import {
 
 import * as backend from './backend';
 import type { Account, CrewSummary, InvitationCard } from './backend';
-import { readPendingJoin } from './store';
+import { readPendingChoice } from './store';
 import {
   loadStatusAfter,
   loadStatusOnRetry,
@@ -44,9 +44,9 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<Account | null>(null);
   const [crews, setCrews] = useState<CrewSummary[]>([]);
   const [invitations, setInvitations] = useState<InvitationCard[]>([]);
-  // Read from the phone, and bumped by refresh so a Join choice made on
-  // screen 2 moves the launch table on the next render.
-  const [pendingJoinTick, setPendingJoinTick] = useState(0);
+  // Read from the phone, and bumped by refresh so a choice made on screen
+  // 2 or Name your crew moves the launch table on the next render.
+  const [pendingChoiceTick, setPendingChoiceTick] = useState(0);
 
   const refresh = useCallback(async () => {
     const userId = await backend.getSignedInUserId();
@@ -56,7 +56,7 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
       setAccount(null);
       setCrews([]);
       setInvitations([]);
-      setPendingJoinTick(tick => tick + 1);
+      setPendingChoiceTick(tick => tick + 1);
 
       return;
     }
@@ -86,7 +86,7 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
     setAccount(nextAccount);
     setCrews(nextCrews);
     setInvitations(nextInvitations);
-    setPendingJoinTick(tick => tick + 1);
+    setPendingChoiceTick(tick => tick + 1);
   }, []);
 
   // Bumped by retry to run the load below again.
@@ -128,8 +128,8 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
   }, [refresh, attempt]);
 
   const value = useMemo<State>(() => {
-    const pendingJoin = readPendingJoin();
-    void pendingJoinTick;
+    const pendingChoice = readPendingChoice();
+    void pendingChoiceTick;
 
     const facts: LaunchFacts = {
       signedIn,
@@ -137,7 +137,7 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
       inCrew: crews.length > 0,
       lastCrewId: crews[0]?.crewId ?? null,
       invitationCount: invitations.length,
-      pendingJoin,
+      pendingChoice,
       photoStepDone: Boolean(account?.photoStepDoneAt),
       healthAsked: Boolean(account?.healthkitConnectedAt),
     };
@@ -153,7 +153,7 @@ export function FirstRunProvider({ children }: { children: ReactNode }) {
       refresh,
       destination: routeForLaunch(facts),
     };
-  }, [status, retry, signedIn, account, crews, invitations, refresh, pendingJoinTick]);
+  }, [status, retry, signedIn, account, crews, invitations, refresh, pendingChoiceTick]);
 
   return <FirstRunContext.Provider value={value}>{children}</FirstRunContext.Provider>;
 }

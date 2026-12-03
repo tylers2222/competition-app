@@ -7,7 +7,9 @@ import { Choice } from '@/components/Choice';
 import { ErrorText, StepHeader, Title } from '@/components/Header';
 import { Screen } from '@/components/Screen';
 import * as backend from '@/lib/backend';
+import { createCrew } from '@/lib/crew-setup';
 import {
+  MESSAGES,
   crewFullMessage,
   deadInviteMessage,
   failureKind,
@@ -15,7 +17,13 @@ import {
 } from '@/lib/errors';
 import { useFirstRun } from '@/lib/first-run-state';
 import { hrefFor, isProfileComplete, type Goal } from '@/lib/model';
-import { clearAnswers, clearPendingJoin, patchAnswers, readAnswers, readPendingJoin } from '@/lib/store';
+import {
+  clearAnswers,
+  clearPendingChoice,
+  patchAnswers,
+  readAnswers,
+  readPendingChoice,
+} from '@/lib/store';
 import { space } from '@/theme/tokens';
 
 /**
@@ -35,11 +43,11 @@ export default function GoalQuestion() {
     if (!goal) return;
 
     const answers = patchAnswers({ goal });
-    const pending = readPendingJoin();
+    const pending = readPendingChoice();
 
     if (!pending) {
-      // Nothing to join. Back through the launch table, which is the one
-      // place that knows where this person belongs.
+      // Nothing to join and no crew to make. Back through the launch table,
+      // which is the one place that knows where this person belongs.
       router.replace('/');
 
       return;
@@ -59,11 +67,35 @@ export default function GoalQuestion() {
     setError(null);
 
     try {
+      if (pending.kind === 'create') {
+        // C-2: the crew, its owner, its link and the four answers in one
+        // call, so nobody answers them twice and no crew exists without
+        // the inputs its targets need.
+        const created = await createCrew(pending.name, answers);
+
+        if (created.status === 'invalid_name') {
+          // The name came from Name your crew, which already holds it to 1
+          // to 40 characters, so this is the server disagreeing. S6-4: the
+          // screen stays and every answer is kept.
+          setError(MESSAGES.invalidCrewName);
+
+          return;
+        }
+
+        // `ok` and `already_in_crew` both leave them in a crew.
+        clearPendingChoice();
+        clearAnswers();
+        await refresh();
+        router.replace('/');
+
+        return;
+      }
+
       const result = await backend.joinCrew(pending.openingId, answers);
 
       if (result.status === 'ok') {
         // The answers now live on the server, so the phone's copies go.
-        clearPendingJoin();
+        clearPendingChoice();
         clearAnswers();
         await refresh();
         router.replace('/');
@@ -79,7 +111,7 @@ export default function GoalQuestion() {
           ? crewFullMessage(pending.crewName)
           : deadInviteMessage(pending.inviterFirstName);
 
-      clearPendingJoin();
+      clearPendingChoice();
       clearAnswers();
       await refresh();
       Alert.alert(message);
