@@ -85,16 +85,28 @@ tags:
 - takeScreenshot: 09-in-the-crew
 
 # Home before the game starts (H-1). The race is not drawn until the game
-# runs: the title is the countdown and the body is the member's own days,
-# which home-before-start.yaml checks in full.
+# runs: the title is the countdown and the body is the member's own days.
+# Checked here and not in a flow of its own, because the seed holds one
+# invitation and the first flow to join uses it up.
 - tapOn: "Go to the board"
 - extendedWaitUntil:
     visible: "Local Test Crew starts .*"
     timeout: 20000
 - waitForAnimationToEnd:
     timeout: 3000
+- assertVisible: "(Tomorrow|Starts today|[0-9]+ days to go)"
 - assertVisible: "Your last 7 days, not scored"
+- assertVisible: "Sleep.*"
+- assertVisible: "Your record.*"
 # H-1: the button is never dead before the start. It carries a count once
 # the Health read answers, so every label it can take is accepted.
 - assertVisible: "(Get ready.*|All set\\. See the list)"
 - takeScreenshot: 10-home-before-the-game
+
+# The button opens Get ready. Its subtitle proves the screen changed, because
+# Home's own button can say "Get ready" too.
+- tapOn: "(Get ready.*|All set\\. See the list)"
+- extendedWaitUntil:
+    visible: "(Checking what you have\\.|[0-9]+ of [0-9]+ done\\..*|Could not read Apple Health\\.)"
+    timeout: 20000
+- takeScreenshot: 11-get-ready
