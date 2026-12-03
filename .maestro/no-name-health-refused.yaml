@@ -80,6 +80,11 @@ tags:
     timeout: 20000
 - takeScreenshot: 10-health-sheet
 - tapOn: "Don.t Allow"
+# Apple then says where to turn Health on later, over its sheet.
+- extendedWaitUntil:
+    visible: "You can turn on health data.*"
+    timeout: 10000
+- tapOn: "OK"
 
 # Screen 8: a refusal goes on like a yes (S7-4), and the typed name is there.
 - extendedWaitUntil:
