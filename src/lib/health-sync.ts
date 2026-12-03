@@ -10,6 +10,7 @@
  * day's "Fix" (D-3).
  */
 import * as backend from './backend';
+import { failureKind } from './errors';
 import { readGameTotals } from './health';
 import type { Game } from './scoring';
 
@@ -19,8 +20,12 @@ import type { Game } from './scoring';
  * `failed` is apart from `unchanged` because "Fix" has to tell them apart:
  * a read that never got through must not be reported as "still no food in
  * Apple Health" (X-17).
+ *
+ * `offline` is apart from `failed` for the same reason one step on: the
+ * error is caught here, so without this the screen could not tell a Health
+ * read that failed from a write with no connection, and said the first.
  */
-export type PushResult = 'scored' | 'unchanged' | 'failed';
+export type PushResult = 'scored' | 'unchanged' | 'failed' | 'offline';
 
 /**
  * Sends every Health day of a running game and answers whether the server
@@ -50,10 +55,10 @@ export async function pushHealth(game: Game | null, now: Date = new Date()): Pro
     const result = await backend.submitDailyTotals(rows);
 
     return (result.scored ?? 0) > 0 ? 'scored' : 'unchanged';
-  } catch {
+  } catch (caught) {
     // A Health read or a write that does not get through must not stop the
     // screen from showing what the server already has, and the missing day
     // keeps saying it is missing (X-15).
-    return 'failed';
+    return failureKind(caught) === 'offline' ? 'offline' : 'failed';
   }
 }
