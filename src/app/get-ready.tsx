@@ -1,5 +1,13 @@
 import { useCallback, useMemo } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 
@@ -47,7 +55,7 @@ export default function GetReady() {
     return backend.gameBoard(crewId);
   }, [crewId]);
 
-  const { data: board, failure } = useLoad(crewId ? load : null);
+  const { data: board, failure, refreshing, refresh } = useLoad(crewId ? load : null);
   const game = board?.game ?? null;
 
   const healthWindow = useMemo(
@@ -59,6 +67,16 @@ export default function GetReady() {
   const state = useGetReady(crewId ?? null, health.state);
   const steps = state.status === 'ready' ? state.steps : null;
 
+  // The pot, the goal and the weight read again on their own when the member
+  // comes back from the screen that changes them (`useGetReady`). A pull
+  // reaches the two reads this screen owns.
+  const retryHealth = health.refresh;
+
+  const onRefresh = useCallback(() => {
+    refresh();
+    retryHealth();
+  }, [refresh, retryHealth]);
+
   return (
     <Screen>
       <Stack.Screen options={{ gestureEnabled: true }} />
@@ -69,27 +87,34 @@ export default function GetReady() {
         subtitle={steps ? getReadySubtitle(steps, game?.first_day ?? null) : GET_READY_CHECKING}
       />
 
-      {steps ? (
-        <View style={styles.list}>
-          <Card>
-            {steps.map(step => (
-              <StepRow
-                key={step.row}
-                step={step}
-                health={health.state}
-                crewId={crewId ?? ''}
-                gameId={game?.id ?? null}
-                onRetryHealth={health.refresh}
-              />
-            ))}
-          </Card>
-          <Footnote>{GET_READY_NOTE}</Footnote>
-        </View>
-      ) : (
-        <ActivityIndicator color={color.label2} style={styles.waiting} />
-      )}
+      <ScrollView
+        contentContainerStyle={styles.body}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={color.label2} />
+        }>
+        {steps ? (
+          <View style={styles.list}>
+            <Card>
+              {steps.map(step => (
+                <StepRow
+                  key={step.row}
+                  step={step}
+                  health={health.state}
+                  crewId={crewId ?? ''}
+                  gameId={game?.id ?? null}
+                  onRetryHealth={retryHealth}
+                />
+              ))}
+            </Card>
+            <Footnote>{GET_READY_NOTE}</Footnote>
+          </View>
+        ) : (
+          <ActivityIndicator color={color.label2} style={styles.waiting} />
+        )}
 
-      {failure && !board ? <Footnote>{saveFailureMessage(failure)}</Footnote> : null}
+        {failure && !board ? <Footnote>{saveFailureMessage(failure)}</Footnote> : null}
+      </ScrollView>
     </Screen>
   );
 }
@@ -169,6 +194,9 @@ function stepHref(step: GetReadyStep, crewId: string, gameId: string | null): st
 }
 
 const styles = StyleSheet.create({
+  body: {
+    paddingBottom: space.x8,
+  },
   list: {
     marginTop: space.x6,
   },
