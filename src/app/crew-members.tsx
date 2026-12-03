@@ -13,6 +13,7 @@ import { moneyText } from '@/lib/copy';
 import { saveFailureMessage } from '@/lib/errors';
 import { NO_WINS, crewWins } from '@/lib/finished-games';
 import type { CrewWins } from '@/lib/finished-games';
+import { gameFacts, playsGame } from '@/lib/game-facts';
 import { useLoad } from '@/lib/load';
 import {
   CREW_NOTE_NO_GAMES,
@@ -53,19 +54,28 @@ export default function CrewMembers() {
       backend.pastGames(crewId),
     ]);
 
+    const facts = gameFacts(board.game);
+
+    /*
+     * `pot_choice_view` refuses a caller who is not a player in the game
+     * (`plays_game`), which is the member who joined after it was set up.
+     * They cannot be in a pot they are not in, so the row is theirs to miss,
+     * and asking is what would have failed the screen. A game that has
+     * already started has no choice left to make either.
+     */
     const [pot, urls] = await Promise.all([
-      potOf(board.game?.id ?? null),
+      board.game && facts.potOpen && playsGame(board) ? potOf(board.game.id) : null,
       backend.signedPhotoUrls(
         faces.flatMap(face => (face.photoPath ? [face.photoPath] : [])),
       ),
     ]);
 
-    return { board, faces, wins: crewWins(past), pot, urls };
+    return { board, facts, faces, wins: crewWins(past), pot, urls };
   }, [crewId]);
 
   const { data, failure, loading, refreshing, refresh } = useLoad(load, true);
 
-  const game = data?.board.game ?? null;
+  const ahead = data?.facts.ahead ?? null;
   const past = data ? data.wins : null;
 
   return (
@@ -88,7 +98,13 @@ export default function CrewMembers() {
           <>
             <Title
               title={data.board.crew.name}
-              subtitle={crewSubtitle(data.faces.length, game?.first_day ?? null)}
+              subtitle={crewSubtitle(
+                // "N are in" is about the game's players, which a crew
+                // member who joined after it was set up is not one of. With
+                // no game ahead the sentence counts the crew instead.
+                ahead ? data.board.players.length : data.faces.length,
+                ahead?.firstDay ?? null,
+              )}
             />
 
             <SectionLabel trailing={past.games > 0 ? 'Games won' : undefined}>
@@ -207,26 +223,13 @@ function order(faces: readonly Face[], wins: CrewWins): Face[] {
   );
 }
 
-/**
- * The pot, when this game has one.
- *
- * `pot_choice_view` refuses a crew member who is not a player in the game,
- * which is the member who joined after it was set up. They cannot choose in
- * or out of a pot they are not in, so the row is theirs to miss and the rest
- * of the screen loads without it.
- */
-async function potOf(gameId: string | null): Promise<Pot | null> {
-  if (!gameId) return null;
+/** The pot, when this game has one. A buy-in of nothing is no pot (N-2). */
+async function potOf(gameId: string): Promise<Pot | null> {
+  const view = await backend.potChoiceView(gameId);
 
-  try {
-    const view = await backend.potChoiceView(gameId);
+  if (view.game.buy_in_cents === 0) return null;
 
-    if (view.game.buy_in_cents === 0) return null;
-
-    return { gameId, cents: view.game.buy_in_cents, currency: view.game.currency };
-  } catch {
-    return null;
-  }
+  return { gameId, cents: view.game.buy_in_cents, currency: view.game.currency };
 }
 
 const styles = StyleSheet.create({

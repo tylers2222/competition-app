@@ -67,15 +67,6 @@
       "src/app/sign-in.tsx",
       "src/app/home.tsx",
       "src/app/member.tsx"
-    ],
-    "pre-game-screens.yaml": [
-      "src/app/index.tsx",
-      "src/app/sign-in.tsx",
-      "src/app/home.tsx",
-      "src/app/history.tsx",
-      "src/app/record.tsx",
-      "src/app/how-points-work.tsx",
-      "src/app/crew-members.tsx"
     ]
   }
 }

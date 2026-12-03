@@ -8,6 +8,7 @@ import { Screen } from '@/components/Screen';
 import { ValueRow } from '@/components/ValueRow';
 import * as backend from '@/lib/backend';
 import { saveFailureMessage } from '@/lib/errors';
+import { gameFacts } from '@/lib/game-facts';
 import { useLoad } from '@/lib/load';
 import {
   HOW_POINTS_WORK_TITLE,
@@ -49,7 +50,9 @@ export default function HowPointsWork() {
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         <Title
           title={HOW_POINTS_WORK_TITLE}
-          subtitle={countingStarts(data?.game?.first_day ?? null)}
+          // `game_board` sends the game that ended last when none is next,
+          // and counting does not start on a day that has gone.
+          subtitle={countingStarts(gameFacts(data?.game ?? null).ahead?.firstDay ?? null)}
         />
 
         {loading && !data ? (

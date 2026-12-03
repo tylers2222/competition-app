@@ -18,6 +18,7 @@ import { useHealthHistory } from '@/lib/health-history';
 import type { HealthDay, HealthItem, HealthWindow } from '@/lib/health-history';
 import { SPANS, asHealthItem, itemHistory } from '@/lib/item-history';
 import type { ItemHistory, Span } from '@/lib/item-history';
+import { gameFacts, playsGame } from '@/lib/game-facts';
 import { useLoad } from '@/lib/load';
 import { onTarget } from '@/lib/on-target';
 import {
@@ -62,10 +63,21 @@ export default function History() {
     if (!crewId || !key) throw new Error('no item');
 
     const board = await backend.gameBoard(crewId);
-    // `scoring_config` is about a game. With none there are no targets, so
-    // the item's name comes from the crew's profile view instead, which
-    // falls back to the newest settings.
-    const config = board.game ? await backend.scoringConfig(board.game.id) : null;
+    const facts = gameFacts(board.game);
+
+    /*
+     * `scoring_config` refuses a caller who is not a player in the game
+     * (`plays_game`), and `game_board` sends the game that ended last when
+     * none is next. Reading either would turn this screen into an error for
+     * the member who joined after the game was set up, or draw a finished
+     * game's target line. Neither has targets, and no targets is a state
+     * this screen already draws (N-5).
+     */
+    const config =
+      board.game && facts.hasTargets && playsGame(board)
+        ? await backend.scoringConfig(board.game.id)
+        : null;
+
     const named = config && itemOf(config, key);
 
     const name = named
@@ -76,21 +88,18 @@ export default function History() {
     // so the screen says so rather than opening with no title.
     if (!name) throw new Error('unknown item');
 
-    return { board, config, name };
+    return { board, facts, config, name };
   }, [crewId, key]);
 
   const { data, failure, loading, refreshing, refresh } = useLoad(load, true);
 
-  const game = data?.board.game ?? null;
-
   /**
-   * What the phone reads Health with. It has to keep its identity between
+   * What the phone reads Health with. The zone and the settings of a game
+   * that has ended are still the right ones to read days with, so this does
+   * not ask what state it is in. It has to keep its identity between
    * renders, or the read would start again on every one of them.
    */
-  const window: HealthWindow | null = useMemo(
-    () => (game ? { timeZone: game.time_zone, settings: game.health } : null),
-    [game],
-  );
+  const window: HealthWindow | null = useMemo(() => data?.facts.window ?? null, [data]);
 
   // Null holds the read until the screen knows whether there is a game, so
   // the days are never read in the wrong zone (the contract, SC-16).
@@ -106,7 +115,17 @@ export default function History() {
         contentContainerStyle={styles.body}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={color.label2} />
+          <RefreshControl
+            refreshing={refreshing}
+            // Pulling down re-reads the phone's Health days as well as the
+            // game. The days are most of this screen, and nothing else on it
+            // asks for them again.
+            onRefresh={() => {
+              refresh();
+              health.refresh();
+            }}
+            tintColor={color.label2}
+          />
         }>
         {loading && !data ? (
           <ActivityIndicator color={color.label2} style={styles.waiting} />
@@ -152,7 +171,7 @@ export default function History() {
                 span={span}
                 days={health.state.days}
                 config={data.config}
-                firstDay={game?.first_day ?? null}
+                firstDay={data.facts.ahead?.firstDay ?? null}
               />
             ) : null}
           </>

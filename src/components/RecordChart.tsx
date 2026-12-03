@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
+import { barHeight, plotOf } from '@/lib/record-plot';
 import { color, space, text } from '@/theme/tokens';
 
 /**
@@ -34,13 +35,13 @@ type Props = {
 const PLOT = 120;
 
 export function RecordChart({ games, description }: Props) {
-  const points = games.flatMap(game => game.days.map(day => day.points));
   // One scale for every game, so a bar means the same thing across the
-  // chart. The biggest day sets it, up or down.
-  const reach = Math.max(1, ...points.map(Math.abs));
-  const above = Math.max(0, ...points);
-  // The line sits where zero is. With no day below it, it is the floor.
-  const top = (above / reach) * PLOT;
+  // chart, and the span from the deepest day to the highest sets it, so a
+  // day below zero has room under the line (`src/lib/record-plot.ts`).
+  const plot = plotOf(
+    games.flatMap(game => game.days.map(day => day.points)),
+    PLOT,
+  );
 
   return (
     <View
@@ -54,13 +55,16 @@ export function RecordChart({ games, description }: Props) {
             <View style={[styles.bars, { height: PLOT }]}>
               {game.days.map(day => (
                 <View key={day.local_date} style={styles.slot}>
-                  <View style={[styles.column, { height: top }]}>
-                    {day.points > 0 ? (
+                  <View style={[styles.column, { height: plot.zero }]}>
+                    {day.points >= 0 ? (
                       <View
                         style={[
                           styles.bar,
                           styles.up,
-                          { height: height(day.points, reach), backgroundColor: paint(game.won) },
+                          {
+                            height: barHeight(plot, day.points),
+                            backgroundColor: paint(game.won),
+                          },
                         ]}
                       />
                     ) : null}
@@ -72,7 +76,7 @@ export function RecordChart({ games, description }: Props) {
                         style={[
                           styles.bar,
                           styles.down,
-                          { height: height(day.points, reach), backgroundColor: color.alert },
+                          { height: barHeight(plot, day.points), backgroundColor: color.alert },
                         ]}
                       />
                     ) : null}
@@ -83,7 +87,7 @@ export function RecordChart({ games, description }: Props) {
           </View>
         ))}
 
-        <View style={[styles.zero, { top }]} />
+        <View style={[styles.zero, { top: plot.zero }]} />
       </View>
 
       <View style={styles.captions}>
@@ -100,11 +104,6 @@ export function RecordChart({ games, description }: Props) {
       </View>
     </View>
   );
-}
-
-/** A day of no points still shows, as the thinnest mark the bar can be. */
-function height(points: number, reach: number): number {
-  return Math.max(2, (Math.abs(points) / reach) * PLOT);
 }
 
 /** X-2: the one yellow marks the game they won. */

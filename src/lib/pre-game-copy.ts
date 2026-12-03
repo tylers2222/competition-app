@@ -30,6 +30,9 @@ const ABSENT = '—';
 
 // ------------------------------------------------------------ the item screen
 
+/** What the chart's right-hand label says when there is no target (N-5). */
+export const NO_TARGET_YET = 'No target yet';
+
 /** The switch above the chart. It opens on 7. */
 export function spanLabel(span: Span): string {
   return `${span} days`;
@@ -39,16 +42,17 @@ export function spanLabel(span: Span): string {
  * "Your target is 8 h a night." N-3: the target is the one the server holds
  * for this member and game, so it arrives as an argument.
  *
- * With no target there is nothing to measure against yet, and saying when one
- * arrives is honest for both cases: a member who joined after the game was
- * set up, and a crew with no game at all.
+ * With no target the subtitle says only that. "Your target comes when the
+ * game starts" would be a promise the app cannot keep: a member who joined
+ * after `start_game()` ran gets no target for this game at all, and eat has
+ * none until a weight is saved.
  */
 export function targetSubtitle(
   item: ItemKey,
   target: Target | null,
   dayWordPlural: string,
 ): string {
-  if (!target) return 'Your target comes when the game starts.';
+  if (!target) return `${NO_TARGET_YET}.`;
 
   return `Your target is ${targetText(item, target)} a ${dayWord(dayWordPlural, 1)}.`;
 }
@@ -147,9 +151,6 @@ export function chartHeading(item: ItemKey): string {
       return 'A day';
   }
 }
-
-/** What the chart's right-hand label says when there is no target (N-5). */
-export const NO_TARGET_YET = 'No target yet';
 
 /**
  * A value under a bar. Seven of these share the width of a phone, so steps
@@ -407,12 +408,19 @@ export function crewNote(games: number): string {
       ? 'Wins are counted from the 1 game you played with this crew.'
       : `Wins are counted from the ${games} games you played with this crew.`;
 
-  return `${counted} Your crew sees your points and your wins. Nobody sees your sleep, steps, food, weight or goal.`;
+  return `${counted} ${CREW_NOTE_NO_GAMES}`;
 }
 
-/** The same, with no past games to count from (C-2 hides the wins). */
+/**
+ * The same, with no past games to count from (C-2 hides the wins).
+ *
+ * The second sentence is the spec's own (section 5). "Nobody sees your
+ * numbers" would be false: a challenged day shows the crew that day's number
+ * until the challenge closes, and a data request shows them what the owner
+ * agreed to.
+ */
 export const CREW_NOTE_NO_GAMES =
-  'Your crew sees your points and your wins. Nobody sees your sleep, steps, food, weight or goal.';
+  'Your crew sees your points and your wins. Your numbers stay yours, unless you show them or a day is challenged.';
 
 export const POT_ROW = 'The pot';
 

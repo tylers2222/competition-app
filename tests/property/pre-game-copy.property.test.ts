@@ -12,10 +12,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { DayBar, ItemFacts } from '../../src/lib/item-history';
 import {
+  CREW_NOTE_NO_GAMES,
   POINT_RULES,
   POINT_RULES_NOTE,
   WINS_LABEL,
   countingStarts,
+  crewNote,
   crewSubtitle,
   emptyDayNote,
   itemFactRows,
@@ -97,9 +99,11 @@ describe('the item screen', () => {
       'Your target is 9,000 a day.',
     );
 
-    expect(targetSubtitle('sleep', null, 'nights')).toBe(
-      'Your target comes when the game starts.',
-    );
+    // Not "your target comes when the game starts": a member who joined
+    // after `start_game()` ran never gets one for this game, and eat has
+    // none until a weight is saved. The screen says only what it knows.
+    expect(targetSubtitle('sleep', null, 'nights')).toBe('No target yet.');
+    expect(targetSubtitle('eat', null, 'days')).toBe('No target yet.');
   });
 
   it('offers 7 days and 30 days', () => {
@@ -183,6 +187,18 @@ describe('the record and the crew', () => {
 
   it('says which games the wins are counted from (C-2)', () => {
     expect(WINS_LABEL).toBe('Wins in the games you played');
+    expect(crewNote(4)).toContain('Wins are counted from the 4 games you played with this crew.');
+    expect(crewNote(1)).toContain('Wins are counted from the 1 game you played with this crew.');
+  });
+
+  it('does not promise that nobody sees a number, because a challenge does', () => {
+    for (const note of [CREW_NOTE_NO_GAMES, crewNote(3)]) {
+      expect(note).toContain(
+        'Your numbers stay yours, unless you show them or a day is challenged.',
+      );
+
+      expect(note).not.toMatch(/nobody sees/iu);
+    }
   });
 
   it('names a win by when it was, and says plainly when there is none', () => {

@@ -13,6 +13,7 @@ import * as backend from '@/lib/backend';
 import { ordinalText, shortDay } from '@/lib/copy';
 import { saveFailureMessage } from '@/lib/errors';
 import { itemShares, recordFigures } from '@/lib/finished-games';
+import { gameFacts } from '@/lib/game-facts';
 import type { ItemShare, RecordFigures } from '@/lib/finished-games';
 import { useLoad } from '@/lib/load';
 import {
@@ -62,16 +63,25 @@ export default function Record() {
       backend.gameBoard(crewId),
     ]);
 
-    // Item names are settings, not words this screen holds. A member with a
-    // finished game has a game to read them from.
-    const config = board.game ? await backend.scoringConfig(board.game.id) : null;
+    /*
+     * Item names are settings, not words this screen holds, and they come
+     * from the newest game of the record rather than from whatever
+     * `game_board` sent. The caller played every game in their own record,
+     * so `scoring_config` answers for it, where the crew's current game
+     * refuses a member who joined after it was set up. With no finished game
+     * there is nothing to name.
+     */
+    const newest = record.games.at(-1);
+    const config = newest ? await backend.scoringConfig(newest.game_id) : null;
 
-    return { record, board, config };
+    return { record, board, facts: gameFacts(board.game), config };
   }, [crewId]);
 
   const { data, failure, loading, refreshing, refresh } = useLoad(load, true);
 
-  const game = data?.board.game ?? null;
+  // `game_board` sends the game that ended last when none is next, so only
+  // a game still ahead gives this screen a date to promise.
+  const ahead = data?.facts.ahead ?? null;
   const figures = data ? recordFigures(data.record) : null;
 
   return (
@@ -94,18 +104,14 @@ export default function Record() {
           <>
             <Title
               title={RECORD_TITLE}
-              subtitle={recordSubtitle(
-                data.board.crew.name,
-                figures.games,
-                game?.first_day ?? null,
-              )}
+              subtitle={recordSubtitle(data.board.crew.name, figures.games, ahead?.firstDay ?? null)}
             />
 
             {figures.games === 0 ? (
               <Empty
                 crewName={data.board.crew.name}
-                firstDay={game?.first_day ?? null}
-                lastDay={game?.last_day ?? null}
+                firstDay={ahead?.firstDay ?? null}
+                lastDay={ahead?.lastDay ?? null}
                 crewId={crewId}
               />
             ) : (
