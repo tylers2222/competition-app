@@ -63,6 +63,12 @@ jobs:
   tests:
     name: Tests
     runs-on: ubuntu-latest
+    env:
+      # The native runtime (no Docker images to pull) ships behind the
+      # experimental stack flag. maestro.yml uses it too.
+      SUPABASE_EXPERIMENTAL_STACK: "1"
+      SUPABASE_TELEMETRY_DISABLED: "1"
+      SUPABASE_NO_UPDATE_NOTIFIER: "1"
     steps:
       - uses: actions/checkout@v5
         with:
@@ -88,7 +94,7 @@ jobs:
         id: supabase
         background: true
         continue-on-error: true
-        run: supabase start
+        run: supabase start --runtime native --eager --exclude studio,mail,realtime,functions,analytics,pooler
 
       - uses: ./.github/actions/setup-deps
 
@@ -116,7 +122,7 @@ jobs:
           # every machine, and they reach nothing outside this runner. They
           # are still masked and never printed, so a future change to this
           # step cannot start leaking a real one by habit.
-          supabase status -o env > supabase.env
+          supabase status --env > supabase.env
           set -a
           . ./supabase.env
           set +a
@@ -148,4 +154,4 @@ jobs:
 
       - name: Stop Supabase
         if: always()
-        run: supabase stop --no-backup
+        run: supabase stop
