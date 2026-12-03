@@ -98,8 +98,12 @@ const rest = async (method, path, body, token = SERVICE_ROLE_KEY) => {
   const [crew] = await rest('POST', '/crews', { name: CREW_NAME });
   await rest('POST', '/crew_members', { crew_id: crew.id, user_id: inviterId, role: 'owner' });
   const day = 86_400_000;
-  await rest('POST', '/games', { crew_id: crew.id, starts_at: new Date(Date.now() + day).toISOString(),
+  const [upcoming] = await rest('POST', '/games', { crew_id: crew.id, starts_at: new Date(Date.now() + day).toISOString(),
     ends_at: new Date(Date.now() + 14 * day).toISOString() });
+  // Gives the game its dates, so Home shows it as one that has not started.
+  const setUp = await rest('POST', '/rpc/start_game', { p_game_id: upcoming.id,
+    p_time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  if (setUp?.status !== 'ok') throw new Error(`start_game answered ${JSON.stringify(setUp)}`);
   const [invite] = await rest('POST', '/crew_invites', { crew_id: crew.id, created_by_user_id: inviterId });
   const [opened] = await rest('POST', '/rpc/open_invite', { p_code: invite.code }, session.access_token);
   if (opened?.status !== 'ok') throw new Error(`open_invite answered ${JSON.stringify(opened)}`);
