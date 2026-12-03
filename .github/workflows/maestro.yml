@@ -504,7 +504,6 @@ jobs:
           IFS=, read -ra LIST <<< "$UDIDS"
           echo "Flows: ${FLOWS[*]}"
           echo "Driver: $MAESTRO_RUNNER_DRIVER, simulators: $UDIDS"
-          npx maestro-runner --version || true
           APP=$(ls -d build/*.app)
           date -u +"%T maestro-runner start"
           npx maestro-runner --platform ios --driver "$MAESTRO_RUNNER_DRIVER" \
