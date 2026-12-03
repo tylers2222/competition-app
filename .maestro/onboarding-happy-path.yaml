@@ -68,14 +68,18 @@ tags:
 - takeScreenshot: 08-health
 - tapOn: "Continue"
 # Apple's sheet. "Turn On All" is there when the sheet lists the types;
-# "Allow" closes it.
+# "Allow" closes it. iOS can keep the answer of an earlier flow after the
+# reinstall, and then no sheet opens: no-name-health-refused.yaml runs first
+# and answers it (run 47091187734). That flow is the one that needs the sheet.
 - extendedWaitUntil:
-    visible: "Allow"
+    visible: "Allow|You're in.*"
     timeout: 20000
 - tapOn:
     text: "Turn On All"
     optional: true
-- tapOn: "Allow"
+- tapOn:
+    text: "Allow"
+    optional: true
 
 # Screen 8: in the crew.
 - extendedWaitUntil:

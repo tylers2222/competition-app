@@ -3,7 +3,7 @@
     "Which screens each Maestro flow goes through. tools/test-impact/impact.mjs reads it on pull requests.",
     "A changed file under src/ or assets/ runs every flow with a screen here that is the file or imports it, directly or through other files.",
     "Every flow launches a fresh install, which opens src/app/index.tsx and lands on src/app/sign-in.tsx, so both are in every flow.",
-    "onboarding-happy-path.yaml signs in through .maestro/subflows/sign-in-test-user.yaml and reaches every screen listed for it. The other flows list the screens their comments plan to reach once they use the same sign-in.",
+    "Every flow signs in and reaches every screen listed for it.",
     "A screen in no flow, a flow in .maestro/ that is not here, or an edit to this file runs every flow."
   ],
   "flows": {
@@ -53,15 +53,10 @@
       "src/app/invitations.tsx",
       "src/app/enter-code.tsx"
     ],
-    "no-name-from-apple.yaml": [
+    "no-name-health-refused.yaml": [
       "src/app/index.tsx",
       "src/app/sign-in.tsx",
       "src/app/name.tsx",
-      "src/app/invitations.tsx"
-    ],
-    "health-refused.yaml": [
-      "src/app/index.tsx",
-      "src/app/sign-in.tsx",
       "src/app/invitations.tsx",
       "src/app/q/_layout.tsx",
       "src/app/q/birth-year.tsx",
@@ -72,33 +67,37 @@
       "src/app/health.tsx",
       "src/app/crew.tsx"
     ],
-    "home-the-board.yaml": [
-      "src/app/index.tsx",
-      "src/app/sign-in.tsx",
-      "src/app/crew.tsx",
-      "src/app/home.tsx"
-    ],
-    "home-your-day.yaml": [
+    "home-day-and-log.yaml": [
       "src/app/index.tsx",
       "src/app/sign-in.tsx",
       "src/app/home.tsx",
       "src/app/your-day.tsx",
       "src/app/item.tsx",
-      "src/app/multipliers.tsx"
-    ],
-    "home-log-a-task.yaml": [
-      "src/app/index.tsx",
-      "src/app/sign-in.tsx",
-      "src/app/home.tsx",
+      "src/app/multipliers.tsx",
       "src/app/log.tsx",
-      "src/app/task.tsx",
-      "src/app/your-day.tsx"
+      "src/app/task.tsx"
     ],
-    "home-member-game.yaml": [
+    "home-challenges.yaml": [
       "src/app/index.tsx",
       "src/app/sign-in.tsx",
       "src/app/home.tsx",
-      "src/app/member.tsx"
+      "src/app/member.tsx",
+      "src/app/challenge-ask.tsx",
+      "src/app/challenge.tsx",
+      "src/app/ask-data.tsx",
+      "src/app/show-data.tsx",
+      "src/app/shown.tsx"
+    ],
+    "home-game-ends.yaml": [
+      "src/app/index.tsx",
+      "src/app/sign-in.tsx",
+      "src/app/home.tsx",
+      "src/app/result.tsx",
+      "src/app/debt.tsx",
+      "src/app/you.tsx",
+      "src/app/you-goal.tsx",
+      "src/app/past-games.tsx",
+      "src/app/pot.tsx"
     ]
   }
 }
