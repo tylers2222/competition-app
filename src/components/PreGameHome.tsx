@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 
 import { Avatar } from './Avatar';
 import { TextButton } from './Buttons';
-import { Card, Footnote, SectionLabel } from './Card';
+import { Card, SectionLabel } from './Card';
 import { PreGameItemRow } from './PreGameItemRow';
 import { nameList } from '@/lib/copy';
 import type { HealthDay, HealthHistoryState, HealthItem } from '@/lib/health-history';
@@ -130,8 +130,6 @@ export function PreGameHome({
           onPress={() => router.push(`/how-points-work?crewId=${encodeURIComponent(crewId)}`)}
         />
       </Card>
-
-      <Footnote>Nothing here is scored. Your numbers stay yours.</Footnote>
     </>
   );
 }

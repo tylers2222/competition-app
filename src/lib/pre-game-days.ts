@@ -13,6 +13,12 @@ import { hasTarget, isBandTarget, onTarget } from './on-target';
 import type { HealthDay, HealthItem } from './health-history';
 import type { ScoringConfig } from './scoring';
 
+/**
+ * The window Home draws and the Get ready checks read, in days. An item
+ * screen offers 7 and 30; this is the 7 (section 3's assumption).
+ */
+export const WINDOW_DAYS = 7;
+
 /** The five items the phone reads from Apple Health, in the seeded order. */
 export const HEALTH_ITEMS: readonly HealthItem[] = ['sleep', 'walk', 'gym', 'run', 'eat'];
 

@@ -94,5 +94,7 @@ tags:
 - waitForAnimationToEnd:
     timeout: 3000
 - assertVisible: "Your last 7 days, not scored"
-- assertVisible: "Get ready"
+# H-1: the button is never dead before the start. It carries a count once
+# the Health read answers, so every label it can take is accepted.
+- assertVisible: "(Get ready.*|All set\\. See the list)"
 - takeScreenshot: 10-home-before-the-game

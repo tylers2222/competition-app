@@ -15,6 +15,7 @@
 import { countText, dayWord, fullDay, valueOfTarget, valueText, weekdayLong } from './copy';
 import type { GetReadyStep } from './get-ready-checks';
 import type { HealthItem } from './health-history';
+import { WINDOW_DAYS } from './pre-game-days';
 import type { ItemWeek } from './pre-game-days';
 import type { PastGames, Target } from './scoring';
 
@@ -123,7 +124,7 @@ export function itemDetail(item: HealthItem, week: ItemWeek, target: Target | nu
 }
 
 /** The label over the item rows, and the words on its right. */
-export const OWN_DAYS_LABEL = 'Your last 7 days, not scored';
+export const OWN_DAYS_LABEL = `Your last ${WINDOW_DAYS} days, not scored`;
 
 export const OWN_DAYS_PRIVACY = 'Only you see this';
 

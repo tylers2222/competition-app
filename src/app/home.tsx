@@ -35,12 +35,10 @@ import { useHealthHistory } from '@/lib/health-history';
 import { pushHealth } from '@/lib/health-sync';
 import { useLoad } from '@/lib/load';
 import { useNow } from '@/lib/now';
+import { WINDOW_DAYS } from '@/lib/pre-game-days';
 import { getReadyButton, homeSubtitle, homeTitle } from '@/lib/pre-game-home-copy';
 import type { BoardPlayer, Game, GameBoard, WaitingRow, WhatWaits } from '@/lib/scoring';
 import { MIN_TAP, color, space, text } from '@/theme/tokens';
-
-/** 7 days on Home, 30 on an item screen (section 3's assumption). */
-const HOME_DAYS = 7;
 
 /**
  * A read Home can do without. A failed secondary read leaves its own rows
@@ -125,7 +123,7 @@ export default function Home() {
     [game],
   );
 
-  const health = useHealthHistory(board && !running ? HOME_DAYS : null, healthWindow);
+  const health = useHealthHistory(board && !running ? WINDOW_DAYS : null, healthWindow);
   const getReady = useGetReady(board && !running ? key : null, health.state);
 
   useOpensItself(data?.waits ?? null, game?.id ?? null);

@@ -73,7 +73,9 @@ tags:
     timeout: 20000
 - assertVisible: "(Tomorrow|Starts today|[0-9]+ days to go)"
 - assertVisible: "Your last 7 days, not scored"
-- assertVisible: "Reading Apple Health"
+# The label's right-hand words while the read is out, and after it answers.
+# Both are asserted so this flow survives the health slice merging.
+- assertVisible: "(Reading Apple Health|Only you see this)"
 - takeScreenshot: 01-home-before-the-start
 
 # One row per Health item, named from the first paint. This user has no
@@ -87,11 +89,13 @@ tags:
 - assertVisible: "Your record.*"
 - assertVisible: "How points work"
 
-# H-1: the button is enabled and opens Get ready. With the Health read still
-# out, it carries no count and the list is still checking.
-- tapOn: "Get ready"
+# H-1: the button is enabled and opens Get ready. While the Health read is
+# out it carries no count and the list is still checking; once the health
+# slice lands it counts, so both subtitles are accepted here.
+- tapOn:
+    text: "(Get ready.*|All set\\. See the list)"
 - extendedWaitUntil:
-    visible: "Checking what you have\\."
+    visible: "(Checking what you have\\.|[0-9]+ of [0-9]+ done\\..*)"
     timeout: 20000
 - takeScreenshot: 02-get-ready
 - assertVisible: "Get ready"

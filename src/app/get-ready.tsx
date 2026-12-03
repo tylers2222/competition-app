@@ -13,6 +13,7 @@ import { useGetReady } from '@/lib/get-ready';
 import { useHealthHistory } from '@/lib/health-history';
 import type { HealthHistoryState } from '@/lib/health-history';
 import { useLoad } from '@/lib/load';
+import { WINDOW_DAYS } from '@/lib/pre-game-days';
 import {
   GET_READY_CHECKING,
   GET_READY_NOTE,
@@ -23,9 +24,6 @@ import {
   stepTitle,
 } from '@/lib/pre-game-home-copy';
 import { MIN_TAP, color, space, text } from '@/theme/tokens';
-
-/** The window the checks read, the same week Home shows. */
-const DAYS = 7;
 
 /**
  * Get ready, `?crewId=`. The four things that would cost points on the first
@@ -57,7 +55,7 @@ export default function GetReady() {
     [game],
   );
 
-  const health = useHealthHistory(board ? DAYS : null, healthWindow);
+  const health = useHealthHistory(board ? WINDOW_DAYS : null, healthWindow);
   const state = useGetReady(crewId ?? null, health.state);
   const steps = state.status === 'ready' ? state.steps : null;
 
@@ -114,7 +112,7 @@ function StepRow({
   // a refusal from an empty one either (N-2). The two Health rows say the
   // read failed and offer it again rather than naming what is missing.
   const failed = health.status === 'failed' && isHealthRow(step);
-  const detail = failed ? HEALTH_FAILED : stepDetail(step, DAYS);
+  const detail = failed ? HEALTH_FAILED : stepDetail(step, WINDOW_DAYS);
   const action = failed ? 'Try again' : stepAction(step);
   const fix = failed ? onRetryHealth : () => router.push(stepHref(step, crewId, gameId));
 
