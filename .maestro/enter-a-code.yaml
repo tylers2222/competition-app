@@ -1,0 +1,23 @@
+appId: ${APP_ID}
+name: Enter a code, with an invitation waiting
+tags:
+  - onboarding
+---
+# "Enter a code" sits where the sign-in button was, so a second tap on sign-in
+# lands on it. The screen said "No invitations yet" to a person with an
+# invitation and had no back button, so only a restart showed the invitation.
+- runFlow: subflows/launch-fresh.yaml
+- runFlow: subflows/sign-in-test-user.yaml
+- extendedWaitUntil:
+    visible: "Local Test Crew"
+    timeout: 30000
+- tapOn: "Enter a code"
+- extendedWaitUntil:
+    visible: "Tap your invite link again, or enter its code\\."
+    timeout: 10000
+- takeScreenshot: enter-a-code
+- assertNotVisible: "No invitations yet"
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: "Local Test Crew"
+    timeout: 10000

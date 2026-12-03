@@ -3,12 +3,31 @@ import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import * as backend from '@/lib/backend';
-import { MESSAGES, deadInviteMessage, failureKind } from '@/lib/errors';
+import { MESSAGES, deadInviteMessage, failureKind, saveFailureMessage } from '@/lib/errors';
 import { useFirstRun } from '@/lib/first-run-state';
 import { hrefFor } from '@/lib/model';
 import { normalizeCode } from '@/lib/invite-code';
 import { clearPendingInviteCode, writePendingInviteCode } from '@/lib/store';
 import { color } from '@/theme/tokens';
+
+/**
+ * The invitation is on the account by now, but the app's last good load is
+ * from before it. Falling through to the launch table after a failed load
+ * would read that older answer and say "No invitations yet", so this says
+ * what failed and loads again.
+ */
+async function loadUntilItWorks(refresh: () => Promise<void>): Promise<void> {
+  try {
+    await refresh();
+  } catch (caught) {
+    await new Promise<void>(resolve => {
+      Alert.alert(saveFailureMessage(failureKind(caught)), undefined, [
+        { text: 'Try again', onPress: () => resolve() },
+      ]);
+    });
+    await loadUntilItWorks(refresh);
+  }
+}
 
 /**
  * The invite link, `/join/{code}`, as a universal link or the app's own
@@ -80,7 +99,7 @@ export default function Join() {
           return;
         }
 
-        await refresh();
+        await loadUntilItWorks(refresh);
 
         if (result.status === 'ok') {
           // S2-2: screen 2, with that invitation first, which is the order

@@ -69,17 +69,43 @@ export function saveFailureMessage(kind: FailureKind): string {
 }
 
 /**
- * A thrown error turned into the two cases the table distinguishes. The
- * network layer gives no reliable code for "offline", so this looks at what
- * fetch actually throws, and anything unrecognised is the generic case
- * rather than a wrong promise of a working connection.
+ * What a request that never reached the server says, in each runtime's own
+ * words. There is no code to read: nothing below the fetch tells the app
+ * "offline", so the text is all there is (docs/stack-notes.md records where
+ * each wording comes from).
+ *
+ * `fetch failed` covers both Node and the phone: Expo's fetch reports every
+ * native reason as `fetch failed: Could not connect to the server.`.
+ *
+ * A bare `timeout` is deliberately not one of them. The database says
+ * `canceling statement due to statement timeout` when one of its own
+ * queries runs too long, and that is a server that answered.
+ */
+const NEVER_REACHED_THE_SERVER =
+  /fetch failed|network request failed|failed to fetch|network error|aborted due to timeout/i;
+
+/**
+ * A failed call turned into the two cases the table distinguishes. Anything
+ * unrecognised is the generic case rather than a wrong promise of a working
+ * connection.
  */
 export function failureKind(cause: unknown): FailureKind {
-  const message = cause instanceof Error ? cause.message : String(cause ?? '');
+  return NEVER_REACHED_THE_SERVER.test(failureText(cause)) ? 'offline' : 'other';
+}
 
-  return /network request failed|failed to fetch|network error|timeout/i.test(message)
-    ? 'offline'
-    : 'other';
+/**
+ * The words a failed call carries. Only auth and storage raise an `Error`:
+ * supabase-js reports a failed REST or RPC fetch as a plain object
+ * (`{ message, details, hint, code }`), so reading `Error.message` alone
+ * turned every one of those into `String({})`, which is "[object Object]",
+ * and every offline Join into "Something went wrong".
+ */
+function failureText(cause: unknown): string {
+  if (cause instanceof Error) return cause.message;
+
+  if (cause instanceof Object && 'message' in cause) return String(cause.message);
+
+  return String(cause ?? '');
 }
 
 /** The message under the field on screen 2b, for a code that did not work. */
