@@ -204,6 +204,12 @@ export type Route =
   | 'you-goal'
   | 'you-weight'
   | 'past-games'
+  /** The pre-game screens (docs/pre-game-contract.md). */
+  | 'get-ready'
+  | 'history'
+  | 'record'
+  | 'how-points-work'
+  | 'crew-members'
   | 'join'
   | 'unknown';
 
@@ -234,6 +240,11 @@ const KNOWN_ROUTES: readonly Route[] = [
   'you-goal',
   'you-weight',
   'past-games',
+  'get-ready',
+  'history',
+  'record',
+  'how-points-work',
+  'crew-members',
 ];
 
 export function routeFromPath(path: string): Route {
@@ -292,6 +303,11 @@ const HOME: readonly Route[] = [
   'you-goal',
   'you-weight',
   'past-games',
+  'get-ready',
+  'history',
+  'record',
+  'how-points-work',
+  'crew-members',
 ];
 
 const IN_CREW: readonly Route[] = [...INVITATIONS, 'photo', 'health', 'crew', ...HOME];

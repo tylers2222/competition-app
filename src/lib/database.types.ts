@@ -28,6 +28,7 @@ import type {
   MyItemDetail,
   MyMultipliers,
   MyProfileView,
+  MyRecord,
   PastGames,
   PotChoiceResult,
   PotChoiceView,
@@ -469,6 +470,13 @@ export type Database = {
       past_games: {
         Args: { p_crew_id: string };
         Returns: PastGames;
+      };
+
+      // ---- pre-game (docs/pre-game-contract.md). One jsonb object, as above.
+
+      my_record: {
+        Args: { p_crew_id: string };
+        Returns: MyRecord;
       };
     };
     Enums: { [_ in never]: never };

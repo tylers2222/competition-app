@@ -878,6 +878,35 @@ export type PastGames = {
   }[];
 };
 
+// ----------------------------------------------------------------- my_record
+
+/**
+ * One finished game the caller played. Place, outcome and final points are
+ * null until the results are frozen, as in `past_games`.
+ */
+export type RecordGame = {
+  game_id: string;
+  first_day: string;
+  last_day: string;
+  place: number | null;
+  outcome: Outcome | null;
+  /** The frozen final points. The record's total is the sum of these (R-1). */
+  final_points: number | null;
+  players: number;
+  /** Oldest first. A day can be below zero (R-2). */
+  by_day: { local_date: string; points: number }[];
+  /** One row per item that scored. An item can be below zero (R-2). */
+  by_item: { item: ItemKey; points: number }[];
+};
+
+/**
+ * The caller's own record in one crew, oldest game first. The same games as
+ * `past_games` lists, and an empty list when there are none.
+ */
+export type MyRecord = {
+  games: RecordGame[];
+};
+
 // ---------------------------------------------------------- what waits (6.6)
 
 /**

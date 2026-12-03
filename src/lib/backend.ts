@@ -38,6 +38,7 @@ import type {
   MyItemDetail,
   MyMultipliers,
   MyProfileView,
+  MyRecord,
   PastGames,
   PotChoiceResult,
   PotChoiceView,
@@ -845,6 +846,11 @@ export async function myProfileView(crewId: string): Promise<MyProfileView> {
 /** J4.4 > Past games (Y-3). */
 export async function pastGames(crewId: string): Promise<PastGames> {
   return callScoring('past_games', { p_crew_id: crewId });
+}
+
+/** Your record: the caller's own points in this crew's finished games. */
+export async function myRecord(crewId: string): Promise<MyRecord> {
+  return callScoring('my_record', { p_crew_id: crewId });
 }
 
 /**
