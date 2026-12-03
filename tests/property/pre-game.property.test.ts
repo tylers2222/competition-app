@@ -17,6 +17,7 @@ import { getReadySteps } from '../../src/lib/get-ready-checks';
 import type { GetReadyInput, GetReadyStep } from '../../src/lib/get-ready-checks';
 import type { HealthDay, HealthItem } from '../../src/lib/health-history';
 import { HEALTH_ITEMS, healthItemsOf, itemWeek } from '../../src/lib/pre-game-days';
+import type { ItemWeek } from '../../src/lib/pre-game-days';
 import {
   crewLine,
   daysToGo,
@@ -118,6 +119,11 @@ function week(today: string, values: Partial<Record<HealthItem, number>>[]): Hea
   }));
 }
 
+/** The squares a week came to, as the marks alone. */
+function marksOf(read: ItemWeek): string[] {
+  return read.marks.map(square => square.mark);
+}
+
 const aDay = fc
   .date({ min: new Date('2020-01-01T00:00:00Z'), max: new Date('2040-12-31T00:00:00Z'), noInvalidDate: true })
   .map(at => at.toISOString().slice(0, 10));
@@ -207,7 +213,7 @@ describe("an item's week", () => {
         const target = config({ sleep: floor(480) });
         const read = itemWeek(target, 'sleep', empty, THU);
 
-        expect(read.marks.every(mark => mark === 'none')).toBe(true);
+        expect(read.marks.map(square => square.mark).every(mark => mark === 'none')).toBe(true);
         expect(read.average).toBeNull();
         expect(read.latest).toBeNull();
         expect(read.withData).toBe(0);
@@ -225,8 +231,8 @@ describe("an item's week", () => {
     // 7 h 53 rounds up onto an 8 h target; 7 h 52 is a step below it.
     const read = itemWeek(target, 'sleep', week(MON, [{ sleep: 473 }, { sleep: 472 }]), MON);
 
-    expect(read.marks).toEqual(['hit', 'soon']);
-    expect(itemWeek(target, 'sleep', week(MON, [{ sleep: 472 }, {}]), MON).marks).toEqual([
+    expect(marksOf(read)).toEqual(['hit', 'soon']);
+    expect(marksOf(itemWeek(target, 'sleep', week(MON, [{ sleep: 472 }, {}]), MON))).toEqual([
       'miss',
       'none',
     ]);
@@ -237,12 +243,12 @@ describe("an item's week", () => {
     const bandTarget = config({ eat: band(2200, 2600) });
     const today = (values: Partial<Record<HealthItem, number>>) => week(THU, [values]);
 
-    expect(itemWeek(floorTarget, 'sleep', today({ sleep: 500 }), THU).marks).toEqual(['hit']);
-    expect(itemWeek(floorTarget, 'sleep', today({ sleep: 300 }), THU).marks).toEqual(['soon']);
+    expect(marksOf(itemWeek(floorTarget, 'sleep', today({ sleep: 500 }), THU))).toEqual(['hit']);
+    expect(marksOf(itemWeek(floorTarget, 'sleep', today({ sleep: 300 }), THU))).toEqual(['soon']);
     // A band is never settled early: the next meal can still leave it.
-    expect(itemWeek(bandTarget, 'eat', today({ eat: 2400 }), THU).marks).toEqual(['soon']);
-    expect(itemWeek(bandTarget, 'eat', today({ eat: 9000 }), THU).marks).toEqual(['soon']);
-    expect(itemWeek(bandTarget, 'eat', today({}), THU).marks).toEqual(['none']);
+    expect(marksOf(itemWeek(bandTarget, 'eat', today({ eat: 2400 }), THU))).toEqual(['soon']);
+    expect(marksOf(itemWeek(bandTarget, 'eat', today({ eat: 9000 }), THU))).toEqual(['soon']);
+    expect(marksOf(itemWeek(bandTarget, 'eat', today({}), THU))).toEqual(['none']);
   });
 
   it('reads the latest day against the target, and the plain line without one', () => {

@@ -62,6 +62,21 @@
       "src/app/task.tsx",
       "src/app/your-day.tsx"
     ],
+    "home-before-start.yaml": [
+      "src/app/index.tsx",
+      "src/app/sign-in.tsx",
+      "src/app/invitations.tsx",
+      "src/app/q/_layout.tsx",
+      "src/app/q/birth-year.tsx",
+      "src/app/q/sex.tsx",
+      "src/app/q/weight.tsx",
+      "src/app/q/goal.tsx",
+      "src/app/photo.tsx",
+      "src/app/health.tsx",
+      "src/app/crew.tsx",
+      "src/app/home.tsx",
+      "src/app/get-ready.tsx"
+    ],
     "home-member-game.yaml": [
       "src/app/index.tsx",
       "src/app/sign-in.tsx",

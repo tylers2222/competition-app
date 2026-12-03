@@ -84,15 +84,15 @@ tags:
 - assertVisible: "Go to the board"
 - takeScreenshot: 09-in-the-crew
 
-# Home before the game starts (H-1): the chart has no points to draw yet.
-# The lines are drawn after the first layout, so the chart is checked again
-# once the screen has settled.
+# Home before the game starts (H-1). The race is not drawn until the game
+# runs: the title is the countdown and the body is the member's own days,
+# which home-before-start.yaml checks in full.
 - tapOn: "Go to the board"
 - extendedWaitUntil:
-    visible: "Points by day for each crew member\\..*"
+    visible: "Local Test Crew starts .*"
     timeout: 20000
 - waitForAnimationToEnd:
     timeout: 3000
-- assertVisible: "Points by day for each crew member\\..*"
-- assertVisible: "The game starts .*"
+- assertVisible: "Your last 7 days, not scored"
+- assertVisible: "Get ready"
 - takeScreenshot: 10-home-before-the-game

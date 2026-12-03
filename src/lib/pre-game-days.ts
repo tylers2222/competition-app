@@ -24,10 +24,13 @@ export const HEALTH_ITEMS: readonly HealthItem[] = ['sleep', 'walk', 'gym', 'run
  */
 export type DayMark = 'hit' | 'miss' | 'none' | 'soon';
 
+/** One square and the day it is about, so a row can key them by their day. */
+export type DaySquare = { local_date: string; mark: DayMark };
+
 /** What Home knows about one item over the days it read. */
 export type ItemWeek = {
   /** One per day, oldest first. Empty when there is no target (N-5). */
-  marks: DayMark[];
+  marks: DaySquare[];
   /** The newest day that has data. Null when none of them has any. */
   latest: { local_date: string; value: number } | null;
   /** The mean over the days with data. Null when there are none (N-2). */
@@ -89,23 +92,31 @@ function marksOf(
   item: HealthItem,
   days: HealthDay[],
   today: string,
-): DayMark[] {
+): DaySquare[] {
   if (!config || !hasTarget(config, item)) return [];
 
   const band = isBandTarget(config, item);
 
-  return days.map(day => {
-    const value = day.values[item];
+  return days.map(day => ({ local_date: day.local_date, mark: markOf(config, item, day, today, band) }));
+}
 
-    if (value === undefined) return 'none';
+function markOf(
+  config: ScoringConfig,
+  item: HealthItem,
+  day: HealthDay,
+  today: string,
+  band: boolean,
+): DayMark {
+  const value = day.values[item];
 
-    const hit = onTarget(config, item, value) === true;
+  if (value === undefined) return 'none';
 
-    // Today is still open. A floor target the day has already passed cannot
-    // be lost, so it fills; a band can still be left behind by the next
-    // meal, so it never settles before the day ends.
-    if (day.local_date >= today) return hit && !band ? 'hit' : 'soon';
+  const hit = onTarget(config, item, value) === true;
 
-    return hit ? 'hit' : 'miss';
-  });
+  // Today is still open. A floor target the day has already passed cannot be
+  // lost, so it fills; a band can still be left behind by the next meal, so
+  // it never settles before the day ends.
+  if (day.local_date >= today) return hit && !band ? 'hit' : 'soon';
+
+  return hit ? 'hit' : 'miss';
 }

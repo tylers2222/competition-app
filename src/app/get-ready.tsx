@@ -1,4 +1,218 @@
-/** Get ready. `?crewId=`. Stub: `screens-1` builds it (docs/pre-game-contract.md). */
+import { useCallback, useMemo } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SymbolView } from 'expo-symbols';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
+
+import { Card, Footnote } from '@/components/Card';
+import { BackHeader, Title } from '@/components/Header';
+import { Screen } from '@/components/Screen';
+import * as backend from '@/lib/backend';
+import { saveFailureMessage } from '@/lib/errors';
+import type { GetReadyStep } from '@/lib/get-ready';
+import { useGetReady } from '@/lib/get-ready';
+import { useHealthHistory } from '@/lib/health-history';
+import type { HealthHistoryState } from '@/lib/health-history';
+import { useLoad } from '@/lib/load';
+import {
+  GET_READY_CHECKING,
+  GET_READY_NOTE,
+  HEALTH_FAILED,
+  getReadySubtitle,
+  stepAction,
+  stepDetail,
+  stepTitle,
+} from '@/lib/pre-game-home-copy';
+import { MIN_TAP, color, space, text } from '@/theme/tokens';
+
+/** The window the checks read, the same week Home shows. */
+const DAYS = 7;
+
+/**
+ * Get ready, `?crewId=`. The four things that would cost points on the first
+ * day or need a choice before it, and nothing else (G-1: the app sends no
+ * notifications, so there is no row for them).
+ *
+ * A row that is not done opens the screen that fixes it. A Health row opens
+ * that item, where the note says how to send it from Apple Health, and never
+ * the onboarding Health screen, which cannot ask Apple twice (G-2).
+ *
+ * The pot, the goal and the weight are read again every time this screen
+ * comes back into focus, which is how a choice made on /pot shows here the
+ * moment the member returns (`useGetReady`).
+ */
 export default function GetReady() {
-  return null;
+  const { crewId } = useLocalSearchParams<{ crewId?: string }>();
+
+  const load = useCallback(async () => {
+    if (!crewId) throw new Error('no crew');
+
+    return backend.gameBoard(crewId);
+  }, [crewId]);
+
+  const { data: board, failure } = useLoad(crewId ? load : null);
+  const game = board?.game ?? null;
+
+  const healthWindow = useMemo(
+    () => (game ? { timeZone: game.time_zone, settings: game.health } : null),
+    [game],
+  );
+
+  const health = useHealthHistory(board ? DAYS : null, healthWindow);
+  const state = useGetReady(crewId ?? null, health.state);
+  const steps = state.status === 'ready' ? state.steps : null;
+
+  return (
+    <Screen>
+      <Stack.Screen options={{ gestureEnabled: true }} />
+      <BackHeader fallback="/" />
+
+      <Title
+        title="Get ready"
+        subtitle={steps ? getReadySubtitle(steps, game?.first_day ?? null) : GET_READY_CHECKING}
+      />
+
+      {steps ? (
+        <View style={styles.list}>
+          <Card>
+            {steps.map(step => (
+              <StepRow
+                key={step.row}
+                step={step}
+                health={health.state}
+                crewId={crewId ?? ''}
+                gameId={game?.id ?? null}
+                onRetryHealth={health.refresh}
+              />
+            ))}
+          </Card>
+          <Footnote>{GET_READY_NOTE}</Footnote>
+        </View>
+      ) : (
+        <ActivityIndicator color={color.label2} style={styles.waiting} />
+      )}
+
+      {failure && !board ? <Footnote>{saveFailureMessage(failure)}</Footnote> : null}
+    </Screen>
+  );
 }
+
+function StepRow({
+  step,
+  health,
+  crewId,
+  gameId,
+  onRetryHealth,
+}: {
+  step: GetReadyStep;
+  health: HealthHistoryState;
+  crewId: string;
+  gameId: string | null;
+  onRetryHealth: () => void;
+}) {
+  const done = step.missing.length === 0;
+  // A read that did not answer is not an empty week, and the app cannot tell
+  // a refusal from an empty one either (N-2). The two Health rows say the
+  // read failed and offer it again rather than naming what is missing.
+  const failed = health.status === 'failed' && isHealthRow(step);
+  const detail = failed ? HEALTH_FAILED : stepDetail(step, DAYS);
+  const action = failed ? 'Try again' : stepAction(step);
+  const fix = failed ? onRetryHealth : () => router.push(stepHref(step, crewId, gameId));
+
+  return (
+    <View style={styles.row}>
+      <View accessible accessibilityLabel={`${stepTitle(step)}. ${detail}`} style={styles.labels}>
+        <Text style={styles.title}>{stepTitle(step)}</Text>
+        <Text style={styles.detail}>{detail}</Text>
+      </View>
+
+      {done && !failed ? (
+        <SymbolView
+          accessibilityLabel="Done"
+          name="checkmark"
+          size={17}
+          weight="semibold"
+          tintColor={color.tint}
+          fallback={<Text style={styles.tickFallback}>✓</Text>}
+        />
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${action} ${stepTitle(step)}`}
+          onPress={fix}
+          hitSlop={8}
+          style={({ pressed }) => [styles.actionTap, pressed && styles.pressed]}>
+          <Text style={styles.action}>{action}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+function isHealthRow(step: GetReadyStep): boolean {
+  return step.row === 'sleep_and_steps' || step.row === 'food';
+}
+
+/** The spec's "If not" column. Every row leads somewhere (check 1). */
+function stepHref(step: GetReadyStep, crewId: string, gameId: string | null): string {
+  const history = (item: string) =>
+    `/history?crewId=${encodeURIComponent(crewId)}&item=${encodeURIComponent(item)}`;
+
+  switch (step.row) {
+    case 'sleep_and_steps':
+      // The item the row named. Both missing opens sleep, the first of them.
+      return history(step.missing[0] ?? 'sleep');
+    case 'food':
+      return history('eat');
+    case 'pot':
+      return `/pot?gameId=${encodeURIComponent(gameId ?? '')}`;
+    case 'goal_and_weight':
+      return step.missing[0] === 'weight' ? '/you-weight' : '/you-goal';
+  }
+}
+
+const styles = StyleSheet.create({
+  list: {
+    marginTop: space.x6,
+  },
+  waiting: {
+    marginTop: space.x8,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.x3,
+    minHeight: 60,
+    paddingHorizontal: space.x4,
+    paddingVertical: space.x2,
+  },
+  labels: {
+    flex: 1,
+    gap: 2,
+  },
+  title: {
+    color: color.label,
+    fontSize: text.body,
+    fontWeight: '600',
+  },
+  detail: {
+    color: color.label2,
+    fontSize: text.subhead,
+  },
+  actionTap: {
+    minHeight: MIN_TAP,
+    justifyContent: 'center',
+  },
+  action: {
+    color: color.tint,
+    fontSize: text.body,
+    fontWeight: '600',
+  },
+  pressed: {
+    opacity: 0.6,
+  },
+  tickFallback: {
+    color: color.tint,
+    fontSize: text.body,
+    fontWeight: '700',
+  },
+});
