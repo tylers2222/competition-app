@@ -23,6 +23,7 @@ import {
   scoredTask,
   sql,
 } from './helpers/stack';
+import { privateNumberIn } from './helpers/privacy';
 
 const SECRET_STEPS = 9444;
 const TASK_WORDS = 'The counter-offer spreadsheet, and the crew must not read this yet';
@@ -125,7 +126,7 @@ describe('C-13, C-18, B-11: the challenged day s total', () => {
 
     expect(asking.stage).toBe('asking');
     expect(asking.evidence).toBeNull();
-    expect(JSON.stringify(asking)).not.toContain(String(SECRET_STEPS));
+    expect(privateNumberIn(asking, SECRET_STEPS)).toBeNull();
 
     // The owner's own number is theirs at every stage (J2.4).
     const { data: mine } = await challenged!.client.rpc('challenge_view', {
@@ -180,7 +181,7 @@ describe('C-13, C-18, B-11: the challenged day s total', () => {
     });
 
     expect(closed.evidence).toBeNull();
-    expect(JSON.stringify(closed)).not.toContain(String(SECRET_STEPS));
+    expect(privateNumberIn(closed, SECRET_STEPS)).toBeNull();
     expect(JSON.stringify(closed)).not.toContain('next town');
 
     // The member's game never carried the number at any stage (G-1, B-8).
@@ -189,7 +190,7 @@ describe('C-13, C-18, B-11: the challenged day s total', () => {
       p_user_id: challenged!.userId,
     });
 
-    expect(JSON.stringify(theirGame)).not.toContain(String(SECRET_STEPS));
+    expect(privateNumberIn(theirGame, SECRET_STEPS)).toBeNull();
   });
 
   it('a challenged task shows its words and its own proof, in the same window', async () => {
