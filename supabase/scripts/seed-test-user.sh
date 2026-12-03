@@ -155,12 +155,22 @@ const rest = async (method, path, body, token = SERVICE_ROLE_KEY) => {
   // before start_game, so the timed close never sees a day without them.
   const items = Object.fromEntries((await rest('GET', '/scoring_items?scoring_version=eq.1&select=id,key')).map((i) => [i.key, i.id]));
   const full = { sleep: 480, walk: 9000, gym: 45, run: 5000, eat: 2400 };
+  // A share under 1 is under target every day, so it holds no streak and
+  // carries no multiplier. The home person's sleep is on target for the last
+  // two whole days and today, which is a streak of three at the second step
+  // (x1.25), so Your day has a chip, Item detail has a multiplier row to tap
+  // and Multipliers has a live streak. It is worth 14 points, and the check
+  // at the end of this script proves Priya is still 3rd.
+  const onTarget = new Set([-2, -1, 0].map(localDay));
+  const metric = (person, item, localDate, share) =>
+    Math.round(full[item] * (person === home && item === 'sleep' && onTarget.has(localDate) ? 1 : share));
   const history = (person, share, from, to) => {
     const rows = [];
     for (let day = from; day <= to; day++) {
-      for (const [item, value] of Object.entries(full)) {
-        rows.push({ user_id: person.id, scoring_item_id: items[item], local_date: localDay(day),
-          value: Math.round(value * share), reported_at: `${localDay(day)}T06:00:00Z` });
+      const localDate = localDay(day);
+      for (const item of Object.keys(full)) {
+        rows.push({ user_id: person.id, scoring_item_id: items[item], local_date: localDate,
+          value: metric(person, item, localDate, share), reported_at: `${localDate}T06:00:00Z` });
       }
     }
     return rows;
@@ -204,8 +214,8 @@ const rest = async (method, path, body, token = SERVICE_ROLE_KEY) => {
   // as the phone does. Nobody has logged Rest today.
   for (const [person, share] of running) {
     await as(person, 'submit_daily_totals', { p_rows: [
-      ...Object.entries(full).map(([item, value]) => ({ item, local_date: localDay(-1), value: Math.round(value * share) })),
-      ...['sleep', 'walk'].map((item) => ({ item, local_date: localDay(0), value: Math.round(full[item] * share) })),
+      ...Object.keys(full).map((item) => ({ item, local_date: localDay(-1), value: metric(person, item, localDay(-1), share) })),
+      ...['sleep', 'walk'].map((item) => ({ item, local_date: localDay(0), value: metric(person, item, localDay(0), share) })),
     ] });
   }
 
@@ -273,6 +283,15 @@ const rest = async (method, path, body, token = SERVICE_ROLE_KEY) => {
     throw new Error(`The home user should be 3rd in a running game, got ${places}`);
   }
   await expectWaiting(home, homeGame, []);
+  // The sleep streak above, in the numbers home-day-and-log.yaml asserts on
+  // Your day, Item detail and Multipliers: 8 base points at x1.25 is +10.
+  const sleep = await as(home, 'my_item_detail',
+    { p_game_id: homeGame, p_item: 'sleep', p_local_date: localDay(0) });
+  const got = { streak: sleep.streak, multiplier: Number(sleep.multiplier), total: sleep.total };
+  console.log(`Home Crew sleep today: ${JSON.stringify(got)}`);
+  if (got.streak !== 3 || got.multiplier !== 1.25 || got.total !== 10) {
+    throw new Error(`The home user's sleep today should be a streak of 3 at x1.25 for 10 points, got ${JSON.stringify(got)}`);
+  }
   await expectWaiting(challenges, challengeGame, ['challenge_vote', 'challenge_proof', 'challenge_proof_vote',
     'challenge_result', 'data_request', 'data_request_answered', 'data_request_answered']);
   await expectWaiting(ended, lostGame, ['debt_owed', 'debt_confirm'], { result_unseen: true });

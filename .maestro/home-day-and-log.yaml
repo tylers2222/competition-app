@@ -1,0 +1,295 @@
+appId: ${APP_ID}
+name: Home, your day and logging a task
+tags:
+  - home
+---
+# One launch, signed in as the seeded `home` person: Priya, 3rd of 4 in Home
+# Crew's running game (docs/local-sign-in.md, "The seeded people"). Replaces
+# the stubs home-the-board.yaml, home-your-day.yaml and home-log-a-task.yaml.
+# What their comments ask for and this flow cannot reach is in the PR, from
+# ~/scratch/iphone-tests/untested-home.md.
+#
+# Every number below comes from the seed and the settings, not from the frame:
+# Priya is on 0.8 of every target, except sleep, which is on target for the
+# last two whole days and today, so today's sleep is 8 base points at x1.25
+# (the second multiplier step) and +10 in all. seed-test-user.sh checks that
+# before this flow runs, so a wrong number there fails the seed, not a flow.
+#
+# A composite row is one element with a joined label: a person row is
+# "<name>. <what they last scored>. <points>", an item row
+# "<item>. <what it counted>. multiplier <m>. <points>" and a value row
+# "<label>, <value>" (PersonRow.tsx, ItemRow.tsx, ValueRow.tsx), so the
+# assertions read those labels. A selector is a regex over the whole value,
+# so a partial match needs its own ".*".
+
+- runFlow: subflows/launch-fresh.yaml
+
+# Screen 1. Each seeded person has their own button; this flow taps `home`.
+# The wait for the id is also what proves screen 1 is drawn: a screenshot
+# straight after the first assertVisible comes out black, because the text is
+# in the hierarchy before the screen is painted.
+- extendedWaitUntil:
+    visible:
+      id: "test-sign-in-home"
+    timeout: 20000
+- takeScreenshot: 01-sign-in
+- tapOn:
+    id: "test-sign-in-home"
+
+# ------------------------------------------------------------- Home, the board
+# The wait covers the sign-in call and the launch table, which sends an
+# onboarded member of a crew with a running game to Home (H-2). Screen 1 stays
+# in the hierarchy under the next screen, so every assertion here names text
+# only Home has.
+- extendedWaitUntil:
+    visible: "Home Crew"
+    timeout: 30000
+# H-1: the crew, your place, and the gap to the member one place ahead, who is
+# Jonas and not the leader.
+- assertVisible: "You're 3rd, \\d+ behind Jonas\\."
+# H-4: the race chart, from the crew's running totals. The chart is one
+# accessibility element, so its own line is the only way in: its labels and
+# its axis are inside it (RaceChart.tsx reads this instead of the picture).
+- assertVisible: "Points by day for each crew member\\. Tyler leads on [\\d,]+, you are 3rd on [\\d,]+\\."
+# L-5: the game is running, so a task can be logged.
+- assertVisible: "Log a task"
+- takeScreenshot: 02-home
+
+# H-5: one "Latest" row per member, newest first, each with what they last
+# scored and its points. Four members, so the last row can sit under the
+# footer button.
+- scrollUntilVisible:
+    element: "Latest"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "You\\. .+\\. \\+\\d+"
+- assertVisible: "Tyler\\. .+\\. \\+\\d+"
+- assertVisible: "Jonas\\. .+\\. \\+\\d+"
+- assertVisible: "Dan\\. .+\\. \\+\\d+"
+- takeScreenshot: 03-home-latest
+
+# ----------------------------------------------------------------- Your day
+# X-10: the standing line is a control, and it opens Your day.
+- scrollUntilVisible:
+    element: "You're 3rd, \\d+ behind Jonas\\."
+    direction: UP
+    timeout: 20000
+- tapOn: "You're 3rd, \\d+ behind Jonas\\."
+- extendedWaitUntil:
+    visible: "Non-negotiables"
+    timeout: 20000
+# The game's last day is five days off, and D-2 puts today's total on the
+# right of the section label.
+- assertVisible: ".* 5 days left\\."
+- assertVisible: "\\+\\d+ so far"
+
+# D-1 and D-4: the six non-negotiables, what each counted today, and the chip
+# on the one that carries a multiplier. Sleep is final once the night is in,
+# walk is still "so far", gym and run have nothing yet, eat has no data and
+# asks to be fixed, and rest is the one the person logs.
+- assertVisible: "Sleep\\. 8 h of 8 h\\. multiplier 1\\.25\\. \\+10"
+- assertVisible: "Walk\\. 7,200 of 9,000\\. \\+4 so far"
+- assertVisible: "Gym\\. Nothing yet today"
+- assertVisible: "Run\\. Nothing yet today"
+- assertVisible: "Eat\\. No data from your food app"
+- assertVisible: "Rest\\. Time with no screens"
+- assertVisible: "Fix Eat"
+- assertVisible: "Log Rest"
+# Each line above is the row's whole label, so only sleep carries a chip: a
+# chip on any other row would put "multiplier <m>" in its label and fail it.
+#
+# D-1: in the order scoring_items.sort_order gives, one adjacent pair at a
+# time, which is the whole order.
+- assertVisible:
+    text: "Walk\\. 7,200 of 9,000\\. \\+4 so far"
+    below: "Sleep\\. 8 h of 8 h\\. multiplier 1\\.25\\. \\+10"
+- assertVisible:
+    text: "Gym\\. Nothing yet today"
+    below: "Walk\\. 7,200 of 9,000\\. \\+4 so far"
+- assertVisible:
+    text: "Run\\. Nothing yet today"
+    below: "Gym\\. Nothing yet today"
+- assertVisible:
+    text: "Eat\\. No data from your food app"
+    below: "Run\\. Nothing yet today"
+- assertVisible:
+    text: "Rest\\. Time with no screens"
+    below: "Eat\\. No data from your food app"
+- takeScreenshot: 04-your-day
+
+# The second card and the footnote, below the six rows.
+- scrollUntilVisible:
+    element: "Did something else\\?\\. Side project, overtime"
+    direction: DOWN
+    timeout: 20000
+# D-7: the footnote is a control, so what a selector sees is its own label
+# ("Tap to see") and not the line drawn ("Tap one to see").
+- assertVisible: "A multiplier comes from days in a row on target\\. Tap .*what earned it\\."
+- takeScreenshot: 05-your-day-bottom
+
+# --------------------------------------------------------------- Item detail
+# D-7: a row opens that item's detail. Sleep is back at the top of the card.
+- scrollUntilVisible:
+    element: "Sleep\\. 8 h of 8 h\\. multiplier 1\\.25\\. \\+10"
+    direction: UP
+    timeout: 20000
+- tapOn: "Sleep\\. 8 h of 8 h\\. multiplier 1\\.25\\. \\+10"
+- extendedWaitUntil:
+    visible: "Sleep, ×1.25"
+    timeout: 20000
+- assertVisible: "8 h or more, 3 nights in a row."
+# I-1: the parts of the score in words, and they make the total: 8 base points
+# at x1.25 is +10, and the multiplier row holds what the multiplier added.
+- assertVisible: "Why \\+10"
+- assertVisible: "8 h of 8 h, 8"
+- assertVisible: "3 nights in a row, ×1\\.25"
+- assertVisible: "Last night, \\+10"
+- takeScreenshot: 06-item-sleep
+
+# ---------------------------------------------------------------- Multipliers
+# I-1: the multiplier row opens Multipliers.
+- tapOn: "3 nights in a row, ×1\\.25"
+- extendedWaitUntil:
+    visible: "Multipliers"
+    timeout: 20000
+- assertVisible: "Days in a row on target."
+# M-1: the steps are the settings' own (multiplier_steps), not literals.
+- assertVisible: "How one grows"
+- assertVisible: "2 days in a row, ×1\\.25"
+- assertVisible: "4 days in a row, ×1\\.5"
+- assertVisible: "7 days in a row, ×2"
+# M-2: the one streak this person holds, live, with its multiplier.
+- assertVisible: "Yours now"
+- assertVisible: "Sleep\\. 3 nights in a row\\. multiplier 1\\.25"
+- assertVisible: "A miss takes it back to ×1. So does a day your crew strikes."
+- takeScreenshot: 07-multipliers
+
+# Back to Item detail for its two footnotes, which sit under the chart and the
+# "Why" card.
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: "Sleep, ×1.25"
+    timeout: 20000
+# I-3: both numbers come from the settings and the target.
+- scrollUntilVisible:
+    element: "1 more night on target makes it ×1.5. One night under 8 h and it goes back to ×1."
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "Only you see your hours. Your crew sees \\+10."
+- takeScreenshot: 08-item-footnotes
+
+# ----------------------------------------------------------------- Log a task
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: "Non-negotiables"
+    timeout: 20000
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: "Home Crew"
+    timeout: 20000
+- tapOn: "Log a task"
+- extendedWaitUntil:
+    visible: "What was it\\?"
+    timeout: 20000
+# H-7: Log opens with no item chosen, so there are chips and no fields.
+- assertVisible: "Rest"
+- assertVisible: "Side project"
+- assertVisible: "Overtime"
+- assertNotVisible: "How should it score\\?"
+- assertNotVisible: "How long, in minutes\\?"
+- takeScreenshot: 09-log-empty
+
+# L-3: "Log it" is grey until the fields are valid. An item is chosen and
+# nothing is typed, so the press does nothing and Log is still here.
+- tapOn: "Side project"
+- extendedWaitUntil:
+    visible: "How should it score\\?"
+    timeout: 10000
+- assertVisible: "Describe it"
+- assertVisible: "What did you do\\?"
+- tapOn: "Log it"
+- assertVisible: "What did you do\\?"
+# Nothing was logged: neither a score nor the screen that would say it is
+# waiting for one.
+- assertNotVisible: "Waiting for a score"
+- assertNotVisible: "What Jev said"
+- takeScreenshot: 10-log-grey
+
+# 90 characters, which reaches the rubric's middle level and not its top one
+# (rubric_levels: 60 characters is "Good session", 6 points).
+- tapOn: "What you did on side project"
+- inputText: "Wrote the Maestro flow for Home, your day and logging a task, then read the run log in CI."
+- takeScreenshot: 11-log-typed
+- tapOn: "Log it"
+
+# ---------------------------------------------------------------- Task scored
+# T-1: the points and the reason, and T-2's "What Jev said" is the level's own
+# stored text, picked by score_input until Jev is connected.
+- extendedWaitUntil:
+    visible: "\\+6 points"
+    timeout: 30000
+- assertVisible: "Side project, \\w+ \\d+ \\w+\\."
+- assertVisible: "Why \\+6"
+- assertVisible: "Good session, 6"
+- assertVisible: "This task, \\+6"
+- takeScreenshot: 12-task-scored
+- scrollUntilVisible:
+    element: "What Jev said"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "A real stretch of focused work with something to show for it."
+- assertVisible: "Your crew sees \"Side project, \\+6\"."
+- takeScreenshot: 13-task-jev
+
+# "Done" goes back where Log was opened, which is Home.
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Home Crew"
+    timeout: 20000
+- assertVisible: "You're 3rd, \\d+ behind Jonas\\."
+- takeScreenshot: 14-home-after-log
+
+# ------------------------------------------------------- Log with Rest chosen
+# H-6: your own "Latest" row opens Your day.
+- scrollUntilVisible:
+    element: "You\\. .+\\. \\+\\d+"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "You\\. .+\\. \\+\\d+"
+- extendedWaitUntil:
+    visible: "Non-negotiables"
+    timeout: 20000
+# The task just logged is on today, with the points it scored.
+- scrollUntilVisible:
+    element: "Side project\\. Logged today\\. \\+6"
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: 15-your-day-task
+# L-2: Rest's own "Log" opens Log with Rest chosen, which is the only item
+# whose form asks for minutes.
+- scrollUntilVisible:
+    element: "Log Rest"
+    direction: UP
+    timeout: 20000
+- tapOn: "Log Rest"
+- extendedWaitUntil:
+    visible: "How long, in minutes\\?"
+    timeout: 20000
+- takeScreenshot: 16-log-rest
+# L-6: Cancel with nothing typed closes without asking.
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Non-negotiables"
+    timeout: 20000
+
+# ------------------------------------------------------------------- H-2
+# A relaunch that keeps the install's state: the session is in the keychain,
+# so the launch table opens Home straight away, with no sign-in and no
+# onboarding. The one extra launch this flow pays for.
+- launchApp
+- extendedWaitUntil:
+    visible: "Home Crew"
+    timeout: 30000
+- assertVisible: "You're 3rd, \\d+ behind Jonas\\."
+- assertNotVisible: "Compete on Anything"
+- takeScreenshot: 17-relaunch-home
