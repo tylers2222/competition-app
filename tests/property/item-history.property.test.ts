@@ -14,23 +14,63 @@ import { describe, expect, it } from 'vitest';
 
 import type { HealthDay, HealthItem } from '../../src/lib/health-history';
 import { asHealthItem, itemHistory } from '../../src/lib/item-history';
-import type { DayScoringConfig } from '../../src/lib/on-target';
+import type { ItemKey, ScoringConfig, ScoringItem, Target } from '../../src/lib/scoring';
 
-const WITH_TARGETS: DayScoringConfig = {
-  items: [
-    { key: 'sleep', rounding_step: 15 },
-    { key: 'walk', rounding_step: 100 },
-    { key: 'eat', rounding_step: 50 },
-  ],
-  my_targets: {
-    sleep: { target: 480, target_max: null, safe_min: 300, safe_max: 840 },
-    walk: { target: 9000, target_max: null, safe_min: null, safe_max: null },
-    eat: { target: 2250, target_max: 2650, safe_min: 1600, safe_max: 4000 },
-  },
+/**
+ * `scoring_config` as the server sends it: `rounding_step` on an item, and
+ * `safe_min` and `safe_max` on a target. `scoring.ts` leaves the three off
+ * its types, so they are declared here and the config stays assignable to
+ * `ScoringConfig`, exactly as `on-target.property.test.ts` builds one.
+ */
+type ServerTarget = Target & { safe_min: number | null; safe_max: number | null };
+
+type ServerItem = ScoringItem & { rounding_step: number };
+
+type ServerConfig = Omit<ScoringConfig, 'items' | 'my_targets'> & {
+  items: ServerItem[];
+  my_targets: Partial<Record<ItemKey, ServerTarget>>;
 };
 
+function item(key: ItemKey, roundingStep: number): ServerItem {
+  return {
+    key,
+    name: key,
+    bucket: 'non_negotiable',
+    measured_by: 'health',
+    rounding_step: roundingStep,
+    max_points: 8,
+    miss_penalty: 2,
+    absent_means: 'no_data',
+    final_when: 'on_data',
+    loggable: false,
+    day_word: key === 'sleep' ? 'nights' : 'days',
+    shows_time: false,
+    sort_order: 1,
+  };
+}
+
+function config(myTargets: Partial<Record<ItemKey, ServerTarget>>): ScoringConfig {
+  const built: ServerConfig = {
+    scoring_version: 1,
+    time_zone: 'Europe/London',
+    data_deadline_hours: 36,
+    steps: [],
+    items: [item('sleep', 15), item('walk', 100), item('eat', 50)],
+    my_targets: myTargets,
+  };
+
+  return built;
+}
+
+/** The numbers the migration seeds, with eat's band for an 80 kg member cutting. */
+const WITH_TARGETS = config({
+  sleep: { target: 480, target_max: null, safe_min: 300, safe_max: 840 },
+  walk: { target: 9000, target_max: null, safe_min: null, safe_max: null },
+  eat: { target: 2250, target_max: 2650, safe_min: 1600, safe_max: 4000 },
+});
+
 /** A member who joined after `start_game()` ran: the items, no targets. */
-const NO_TARGETS: DayScoringConfig = { items: WITH_TARGETS.items, my_targets: {} };
+const NO_TARGETS = config({});
 
 /** 30 November 2026 is a Monday, so a 7-day window here is Mon to Sun. */
 const WEEK = [

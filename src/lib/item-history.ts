@@ -12,8 +12,9 @@
  * target" figure to draw.
  */
 import type { HealthDay, HealthItem } from './health-history';
-import { dayOnTarget } from './on-target';
-import type { DayScoringConfig } from './on-target';
+import { onTarget } from './on-target';
+import { targetOf } from './scoring';
+import type { ScoringConfig, Target } from './scoring';
 
 /** The two windows the item screen offers. It opens on 7. */
 export const SPANS = [7, 30] as const;
@@ -69,6 +70,11 @@ export type ItemHistory = {
   bars: DayBar[];
   facts: ItemFacts;
   /**
+   * The target to draw the dashed line at, or null for an item the member
+   * has no target for (N-5).
+   */
+  target: Target | null;
+  /**
    * Monday first, or null while fewer than 14 days of the window have data.
    * A 7-day window can never reach 14, so this is the 30-day chart.
    */
@@ -83,19 +89,21 @@ const WEEKDAY_MINIMUM = 14;
  * every bar is a plain number.
  */
 export function itemHistory(
-  config: DayScoringConfig | null,
+  config: ScoringConfig | null,
   item: HealthItem,
   days: readonly HealthDay[],
 ): ItemHistory {
   const bars = days.map(day => barOf(config, item, day));
   const values = bars.flatMap(bar => (bar.value === null ? [] : [bar.value]));
+  const target = config === null ? null : targetOf(config, item);
 
   return {
     bars,
+    target,
     facts: {
       withData: values.length,
       days: bars.length,
-      onTarget: hasTarget(config, item) ? bars.filter(bar => bar.onTarget === true).length : null,
+      onTarget: target === null ? null : bars.filter(bar => bar.onTarget === true).length,
       average: mean(values),
       // N-6: eat is a band, so neither end of it is a best day.
       best: item === 'eat' || values.length === 0 ? null : Math.max(...values),
@@ -104,23 +112,14 @@ export function itemHistory(
   };
 }
 
-function barOf(config: DayScoringConfig | null, item: HealthItem, day: HealthDay): DayBar {
+function barOf(config: ScoringConfig | null, item: HealthItem, day: HealthDay): DayBar {
   const value = day.values[item] ?? null;
 
   return {
     local_date: day.local_date,
     value,
-    onTarget: config === null || value === null ? null : dayOnTarget(config, item, value),
+    onTarget: config === null || value === null ? null : onTarget(config, item, value),
   };
-}
-
-/**
- * Whether the member has a target for this item at all, which is a different
- * question from whether one day reached it. A window of nothing but empty
- * days still draws the target line when they have one.
- */
-export function hasTarget(config: DayScoringConfig | null, item: HealthItem): boolean {
-  return config !== null && config.my_targets[item] !== undefined;
 }
 
 function mean(values: readonly number[]): number | null {

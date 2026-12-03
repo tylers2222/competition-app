@@ -1,105 +1,109 @@
 /**
- * Whether one of the member's own days is on target, decided the way the
- * server decides it.
+ * Whether one of the member's own days reached their target, decided on the
+ * phone with the server's test.
  *
- * N-4: "On target" before a game starts uses the same test as the score, so a
- * square on Home and a bar on the item screen agree with the points the day
- * would earn once counting begins. That test is the `'day'` branch of
- * `score_input` in `supabase/migrations/20261130120000_home_scoring.sql`: put
- * the value on the item's grid, refuse anything past the safe floor or the
- * safe ceiling, then compare against the band when the target has one and
- * against the target alone when it does not.
+ * N-4: the squares on Home and the faded bars on an item screen have to
+ * agree with the score, so this is `score_input`'s `kind = 'day'` branch
+ * (supabase/migrations/20261130120000_home_scoring.sql, `score_input`) in
+ * the same order: the item's rounding grid, then the safe floor and ceiling,
+ * then the target or the band. Nothing here holds a number of its own
+ * (SC-12, X-14).
  *
- * Nothing here holds a target, a limit or a grid. Every number comes from
- * `scoring_config`, which is why an item the member has no target for answers
- * null and no screen draws a line for it (N-3, N-5).
- *
- * The units line up with no conversion: `scoring_items.unit` is minutes,
- * steps, metres or kcal, and `readGameTotals` reads sleep in minutes, walk in
- * steps, gym in minutes, run in metres and eat in kcal.
+ * `scoring_config` sends `rounding_step` on an item and `safe_min` and
+ * `safe_max` on a target, and `scoring.ts` transcribes neither. The two
+ * types below name them as the payload may or may not carry them, and every
+ * read goes through `sentNumber`, so a payload that drops one leaves the
+ * item a plain-number row (N-5) rather than a square that disagrees with
+ * the score.
  */
-import type { ItemKey } from './scoring';
+import { itemOf, targetOf } from './scoring';
+import type { ItemKey, ScoringConfig, ScoringItem, Target } from './scoring';
 
-/**
- * An item's no-drift grid. `scoring_config` sends `rounding_step` with every
- * item and the column is `not null`, but `ScoringItem` in `src/lib/scoring.ts`
- * does not transcribe it, so it is optional here: a config that carries no
- * grid for the item has none to round to.
- */
-export type GridItem = {
-  key: ItemKey;
-  rounding_step?: number;
-};
+/** `scoring_items.rounding_step`, the item's no-drift grid. */
+type SentItem = ScoringItem & { rounding_step?: number | null };
 
-/**
- * One of the member's own targets, with the safe floor and the safe ceiling
- * that `Target` in `src/lib/scoring.ts` does not transcribe. Either is null
- * for an item with no limit on that side, as the column reads.
- */
-export type SafeTarget = {
+/** `game_targets.safe_min` and `.safe_max`, the floor and the ceiling. */
+type SentTarget = Target & { safe_min?: number | null; safe_max?: number | null };
+
+/** The five numbers `score_input` reads for a day, once they are known good. */
+type DayTest = {
+  roundingStep: number;
   target: number;
-  target_max: number | null;
-  safe_min?: number | null;
-  safe_max?: number | null;
+  /** Eat's band ceiling. Null is a floor target. */
+  targetMax: number | null;
+  safeMin: number | null;
+  safeMax: number | null;
 };
 
 /**
- * What this test reads of `scoring_config`. A `ScoringConfig` is one of
- * these, so a screen passes what `scoringConfig(gameId)` returned.
+ * Whether the day reached the target. Null when there is no target to test
+ * it against, which is the plain-number row of N-5.
  */
-export type DayScoringConfig = {
-  items: readonly GridItem[];
-  my_targets: Partial<Record<ItemKey, SafeTarget>>;
-};
+export function onTarget(config: ScoringConfig, item: ItemKey, value: number): boolean | null {
+  const test = dayTestFor(config, item);
 
-/**
- * True when the day's value would score as on target, false when it would
- * not, and null when the member has no target for this item.
- *
- * A food day over the band is not on target, and neither is a day past a safe
- * limit, however far it beats the target (DM step 3).
- */
-export function dayOnTarget(
-  config: DayScoringConfig,
-  item: ItemKey,
-  value: number,
-): boolean | null {
-  const target = config.my_targets[item];
+  if (!test) return null;
 
-  if (!target) return null;
+  const rounded = roundToStep(value, test.roundingStep);
 
-  const rounded = onGrid(value, config.items.find(entry => entry.key === item)?.rounding_step);
+  // Past the floor or the ceiling nothing scores, so no such day is on
+  // target however close to the target it lands (DM step 3).
+  if (test.safeMin !== null && rounded < test.safeMin) return false;
 
-  if (target.safe_min != null && rounded < target.safe_min) return false;
+  if (test.safeMax !== null && rounded > test.safeMax) return false;
 
-  if (target.safe_max != null && rounded > target.safe_max) return false;
+  if (test.targetMax !== null) return rounded >= test.target && rounded <= test.targetMax;
 
-  // A band, which is how eat is set from goal and weight. Over it counts the
-  // same as under it.
-  if (target.target_max != null) {
-    return rounded >= target.target && rounded <= target.target_max;
-  }
+  return rounded >= test.target;
+}
 
-  return rounded >= target.target;
+function dayTestFor(config: ScoringConfig, item: ItemKey): DayTest | null {
+  const sentTarget: SentTarget | null = targetOf(config, item);
+
+  if (!sentTarget) return null;
+
+  const sentItem: SentItem | null = itemOf(config, item);
+  const roundingStep = sentNumber(sentItem?.rounding_step);
+  const floor = sentNumber(sentTarget.target);
+
+  if (roundingStep === null || roundingStep <= 0 || floor === null) return null;
+
+  return {
+    roundingStep,
+    target: floor,
+    targetMax: sentNumber(sentTarget.target_max),
+    safeMin: sentNumber(sentTarget.safe_min),
+    safeMax: sentNumber(sentTarget.safe_max),
+  };
 }
 
 /**
- * The value on the item's grid, as `score_input` puts it there: 6 h 02 and
- * 6 h 04 are the same input (DM "No drift", step 1).
+ * The no-drift grid (DM "No drift", step 1): 6 h 02 and 6 h 04 are the same
+ * input, so they cannot score differently.
  *
- * Postgres rounds a numeric half away from zero and divides it exactly. Both
- * a Health value and `rounding_step`, a `numeric(10,2)`, are whole hundredths
- * of their unit, so this counts in hundredths and compares two integers
- * rather than trusting a float division to land exactly on a half.
+ * Postgres rounds a numeric half away from zero and divides it exactly.
+ * Doing the same in binary floating point leaves 2.0999999999999996 where
+ * the server holds 2.1, which would turn a day that lands exactly on its
+ * target into a miss, so each step cuts the drift off at twelve significant
+ * digits.
  */
-function onGrid(value: number, step: number | undefined): number {
-  if (step === undefined || step <= 0) return value;
+function roundToStep(value: number, step: number): number {
+  const quotient = trim(value / step);
+  const whole = quotient < 0 ? -Math.round(-quotient) : Math.round(quotient);
 
-  const grid = Math.round(step * 100);
-  const units = Math.round(value * 100);
-  const whole = Math.floor(Math.abs(units) / grid);
-  const over = Math.abs(units) - whole * grid;
-  const steps = over * 2 >= grid ? whole + 1 : whole;
+  return trim(whole * step);
+}
 
-  return (Math.sign(units) * steps * grid) / 100;
+function trim(value: number): number {
+  return Number(value.toPrecision(12));
+}
+
+/**
+ * A number the payload may not carry. `Number.isFinite` coerces nothing, so
+ * a missing key, a null and a number sent as text all read the same here.
+ */
+function sentNumber(value: number | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+
+  return Number.isFinite(value) ? value : null;
 }
