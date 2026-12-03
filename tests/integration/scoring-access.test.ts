@@ -97,6 +97,7 @@ const APP_CALLABLE = [
   'pot_choice_view',
   'my_profile_view',
   'past_games',
+  'my_record',
   'challenge_proof_readable',
   'task_proof_readable',
 ];
