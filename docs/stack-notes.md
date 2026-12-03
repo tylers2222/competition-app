@@ -127,3 +127,12 @@ Read from the published package (`lib/typescript/**`, `ios/*.swift`) for `@kings
 ## maestro-runner (test impact)
 
 - `maestro-runner test` (like `maestro test`) takes one or more flow files or folders (`<flowFiles>...`). A folder runs the flow files at its top level, so `.maestro/subflows/` is not run on its own. Source: https://docs.maestro.dev/maestro-cli/maestro-cli-commands-and-options.md (30 Nov 2026).
+
+## React Doctor
+
+- `npm run doctor` runs `npx react-doctor@latest --no-telemetry` over the whole repo, with no path or scope argument: it scanned 160 files and reported 26 findings here. It prints its own agent guidance first, which offers `--verbose` and `--scope changed` for a narrower run. Measured in this repo, 3 Dec 2026.
+- Three of its rules fire on code this app writes on purpose and are not worth changing: `no-high-complexity-react-function` on every data-driven screen, `rn-no-scrollview-mapped-list` on a fixed list of a handful of rows, and `no-array-index-as-key` on a decorative array such as the dashes of a target line. `js-hoist-intl` and an index key on rows that carry a date are real, and both are cheap to fix.
+
+## Reading a design frame export without an image tool
+
+- This machine has no ImageMagick, no ffmpeg and no Python PIL, so a 5520x6706 PNG export of a Doop frame cannot be cropped with the usual tools. `jimp-compact` is in `node_modules` (0.16.1, a dependency of `@expo/image-utils`, so it is not declared in `package.json` and could disappear): `jimp.read(path)` then `.crop(x, y, w, h)`, `.scale(f)` and `.writeAsync(out)` crop and downscale one in a second. Require it from a script run with `NODE_PATH=<repo>/node_modules`, or from a file inside the repo. Measured on `~/scratch/pre-game/combined.png`, 3 Dec 2026.

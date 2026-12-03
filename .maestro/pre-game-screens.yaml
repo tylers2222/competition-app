@@ -1,0 +1,61 @@
+appId: ${APP_ID}
+name: The pre-game screens
+tags:
+  - pre-game
+---
+- runFlow: subflows/launch-fresh.yaml
+# The launch table sends a signed-out person to screen 1 (S1-1), and H-2 only
+# changes where a member lands, so a fresh install still stops here.
+- assertVisible: "Compete on Anything"
+- takeScreenshot: 01-sign-in
+
+# WHAT THIS FLOW CHECKS TODAY: the line above, and nothing else. It reaches
+# none of the four screens it is named for, and it is not evidence that they
+# work. Their logic is covered by tests/property/{item-history,finished-games,
+# pre-game-copy,on-target}.property.test.ts instead.
+#
+# Two things have to land before the rest of this flow can be written.
+#
+# 1. Home's rows into these screens are built on branch `pre-game-screens-1`
+#    (src/app/home.tsx and src/components/PreGameHome.tsx). On this branch
+#    Home is the running game's board: a crew name, the race chart and the
+#    "Latest" rows, with no row that opens /history, /record,
+#    /how-points-work or /crew-members. There is no tap path to them, and
+#    every route here needs a crewId that only Home's row carries, so a
+#    scheme link cannot stand in for one.
+# 2. Reaching Home needs the onboarding that onboarding-happy-path.yaml
+#    drives, and that flow has already joined the seeded crew by the time
+#    this one runs. The invitation is gone, so those steps cannot be copied
+#    here. The flows need a seeded member who is already in the crew, or a
+#    reset between flows. The same gap holds home-the-board.yaml,
+#    home-your-day.yaml, home-log-a-task.yaml and home-member-game.yaml at
+#    screen 1.
+#
+# Once both land, this flow runs from Home and taps, one screenshot each:
+#
+#   The crew (4): tap the crew row. Assert the crew name, "Wins in the games
+#   you played" with "Games won" beside it when the member has played one and
+#   "In this crew" when they have not (C-2), a row per member, and "Past
+#   games" only when there is one. Assert no health number, target, weight or
+#   goal anywhere on it (C-1). Back returns to Home.
+#
+#   One item (2, 3, 10): tap the Sleep row. Assert "Sleep", the subtitle
+#   "Your target is ..." with a target and "Your target comes when the game
+#   starts." without one (N-5), and the "7 days" / "30 days" switch on 7.
+#   Assert "On target" and "Average". Tap "30 days" and assert the chart
+#   redraws and "By day of the week" appears once 14 days have data. With no
+#   Health data assert "Days with data", "0 of 7", that no "0 h" or "0 steps"
+#   appears anywhere (N-2), and the note "Once the game starts, a day like
+#   this takes points off.". Back returns to Home.
+#
+#   Your record (6, 11): tap the "Your record" row. With no finished game
+#   assert "Your record", "No games yet", "First game" and "How points work".
+#   With one assert "Points by day", "Where your points come from", "Best
+#   day" and "Past games", and that the total equals the sum shown on Past
+#   games (check 20). Back returns to Home.
+#
+#   How points work (7): tap the "How points work" row. Assert the spec's
+#   eight lines in order, "Each day, each item", "Days in a row", "What you
+#   log yourself", and the note "Your crew sees your points.". Assert no
+#   digit but the "×1" of "Back to ×1" appears on the screen. Back returns to
+#   Home.
