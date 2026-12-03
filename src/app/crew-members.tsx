@@ -96,7 +96,7 @@ export default function CrewMembers() {
             </SectionLabel>
 
             <Card>
-              {order(data.faces, data.board.me).map(face => (
+              {order(data.faces, data.wins).map(face => (
                 <Member
                   key={face.userId}
                   face={face}
@@ -192,17 +192,19 @@ function Member({
 }
 
 /**
- * The caller's own row is raised, as the frame draws it, and sits where
- * their name puts it. `crew_faces` sorts by first name already.
+ * Most wins first, then by name, as the frame draws the crew. The caller's
+ * own row is raised where it falls rather than lifted to the top: the screen
+ * is about who they are up against, and moving themselves up would hide
+ * where they stand. With no wins to count, `crew_faces`' own order by first
+ * name is what is left.
  */
-function order(faces: readonly Face[], me: string): Face[] {
-  return [...faces].sort((left, right) => {
-    if (left.userId === me) return -1;
+function order(faces: readonly Face[], wins: CrewWins): Face[] {
+  const won = (face: Face) => wins.byMember.get(face.userId)?.wins ?? 0;
 
-    if (right.userId === me) return 1;
-
-    return (left.firstName ?? '').localeCompare(right.firstName ?? '');
-  });
+  return [...faces].sort(
+    (left, right) =>
+      won(right) - won(left) || (left.firstName ?? '').localeCompare(right.firstName ?? ''),
+  );
 }
 
 /**
