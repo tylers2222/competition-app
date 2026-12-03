@@ -357,6 +357,7 @@ function useOpensItself(waits: WhatWaits | null, gameId: string | null, reload: 
 
   useEffect(() => {
     if (!gameId || !waits || opened.current) return;
+
     if (!waits.result_unseen && !waits.pot_choice_unseen) return;
 
     if (!inFront.current) {
