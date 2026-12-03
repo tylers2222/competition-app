@@ -404,11 +404,12 @@ jobs:
       # installed app (not the file the bundle step wrote) and checks:
       # 1. its bytes equal the bundle made in this run, and
       # 2. that bundle's source map carries every file under src/ exactly as
-      #    this commit has it (git show HEAD:<file>).
+      #    this commit has it (git ls-tree HEAD).
       - name: "Canary: the installed app runs this commit's JS"
         if: steps.impact.outputs.zero != 'true'
         run: |
-          INSTALLED="$(xcrun simctl get_app_container "$UDID" "$APP_ID" app)/main.jsbundle"
+          # By path: simctl takes seconds to answer on this runner.
+          INSTALLED=$(ls -d ~/Library/Developer/CoreSimulator/Devices/"$UDID"/data/Containers/Bundle/Application/*/"$(basename build/*.app)")/main.jsbundle
           node - "$INSTALLED" "$RUNNER_TEMP/bundle" <<'JS'
           const fs = require('fs'), path = require('path'), crypto = require('crypto');
           const { execFileSync } = require('child_process');
@@ -437,9 +438,12 @@ jobs:
             console.log(`sourcesContent entries: ${map.sourcesContent.length}`);
             fail('the source map names no file under src/');
           }
+          // "<mode> blob <id>\t<path>": a file's id is the SHA-1 of its content.
+          const ids = new Map(execFileSync('git', ['ls-tree', '-r', 'HEAD', 'src'], { encoding: 'utf8' })
+            .split('\n').filter(Boolean).map((l) => [l.split('\t')[1], l.split(/\s/)[2]]));
           for (const [rel, content] of inMap) {
-            const head = execFileSync('git', ['show', `HEAD:${rel}`], { encoding: 'utf8' });
-            if (content !== head) fail(`${rel} in the bundle differs from ${rel} at ${process.env.GITHUB_SHA}`);
+            const id = crypto.createHash('sha1').update(`blob ${Buffer.byteLength(content)}\0`).update(content).digest('hex');
+            if (id !== ids.get(rel)) fail(`${rel} in the bundle differs from ${rel} at ${process.env.GITHUB_SHA}`);
           }
           console.log(`OK: ${inMap.size} files under src/ in the installed bundle match commit ${process.env.GITHUB_SHA}`);
           JS
