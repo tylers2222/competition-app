@@ -64,13 +64,18 @@ tags:
     visible: "Skip the logging"
     timeout: 20000
 - tapOn: "Continue"
+# iOS keeps the Health answer of an earlier flow after the reinstall, and then
+# no sheet opens. The flows run in file name order, and this one is named to run
+# after the onboarding flows, which need the sheet.
 - extendedWaitUntil:
-    visible: "Allow"
+    visible: "Allow|No game yet"
     timeout: 20000
 - tapOn:
     text: "Turn On All"
     optional: true
-- tapOn: "Allow"
+- tapOn:
+    text: "Allow"
+    optional: true
 # First-run ends on the crew screen today; the frame goes straight to Home.
 # Either way the next step fails unless Home offers setup.
 - tapOn:

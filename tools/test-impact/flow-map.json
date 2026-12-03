@@ -7,7 +7,7 @@
     "A screen in no flow, a flow in .maestro/ that is not here, or an edit to this file runs every flow."
   ],
   "flows": {
-    "game-setup-new-crew.yaml": [
+    "start-a-crew.yaml": [
       "src/app/index.tsx",
       "src/app/sign-in.tsx",
       "src/app/no-crew.tsx",
