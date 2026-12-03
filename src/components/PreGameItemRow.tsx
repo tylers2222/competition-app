@@ -86,7 +86,7 @@ function Mark({ item, mark }: { item: HealthItem; mark: DayMark }) {
 
 /**
  * X-16: the squares are a picture, so the row's label says in words how the
- * week went. "4 of 6" counts only the days that have data (check 7).
+ * week went. "4 of 6" counts only the settled days that have data (check 7).
  */
 function rowLabel(
   name: string,
@@ -95,7 +95,7 @@ function rowLabel(
   value: string | null | undefined,
 ): string {
   const parts = [name, detail, value].filter(Boolean);
-  const counted = marks.filter(square => square.mark !== 'none');
+  const counted = marks.filter(square => square.mark === 'hit' || square.mark === 'miss');
 
   if (counted.length > 0) {
     const hits = counted.filter(square => square.mark === 'hit').length;

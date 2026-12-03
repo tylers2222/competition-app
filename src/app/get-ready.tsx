@@ -44,8 +44,8 @@ import { MIN_TAP, color, space, text } from '@/theme/tokens';
  * the onboarding Health screen, which cannot ask Apple twice (G-2).
  *
  * The pot, the goal and the weight are read again every time this screen
- * comes back into focus, which is how a choice made on /pot shows here the
- * moment the member returns (`useGetReady`).
+ * comes back into focus (`useGetReady`). A choice saved on /pot goes to Home
+ * instead, which reads them for its button.
  */
 export default function GetReady() {
   const { crewId } = useLocalSearchParams<{ crewId?: string }>();

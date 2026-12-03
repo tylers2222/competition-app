@@ -34,8 +34,7 @@ async function potToChoose(crewId: string, view: MyProfileView): Promise<MyProfi
 /**
  * `health` is the last 7 days. The profile read behind the pot, the goal and
  * the weight is made here and again whenever this screen comes back into
- * focus, because /pot, /you-goal and /you-weight all change it and the
- * member returns from them to this list.
+ * focus, because /pot, /you-goal and /you-weight all change it.
  */
 export function useGetReady(crewId: string | null, health: HealthHistoryState): GetReadyState {
   const load = useCallback(async () => {

@@ -379,6 +379,15 @@ describe('the Get ready checks', () => {
     ...over,
   });
 
+  it('counts choosing to stay out of the pot as a choice', () => {
+    const potRow = (chosen: boolean | null) =>
+      getReadySteps(input({ pot: { in_pot: chosen } })).find(step => step.row === 'pot')?.missing;
+
+    expect(potRow(null)).toEqual(['pot']);
+    expect(potRow(false)).toEqual([]);
+    expect(potRow(true)).toEqual([]);
+  });
+
   it('is four rows with a pot to choose and three without', () => {
     fc.assert(
       fc.property(fc.option(fc.boolean(), { nil: null }), chosen => {
