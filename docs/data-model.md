@@ -323,7 +323,9 @@ writes: who plays, from when, and in which zone.
 
 `games` also gains `buy_in_cents`, `currency`, `repeats`, `previous_game_id`
 and `results_frozen_at`. The buy-in is money, so it is cents and not a
-decimal; setup writes it, and no app path may (P-4, B-13). `repeats` and
+decimal. `public.set_up_game()` writes it once, when the game is created; no
+path changes it after that, and the app has no direct write to `games` at all
+(game setup, below). `repeats` and
 `previous_game_id` are step 2's "games run back to back": at the end time the
 next game exists, with the same length and the same buy-in, and its targets are
 frozen from each player's profile as it stands then — which is how a change to
@@ -332,6 +334,59 @@ a goal or a weight counts from the next game (Y-1).
 The challenge stage lengths, the data request answer window and the pot choice
 window are columns of `scoring_settings`, pinned per game by
 `games.scoring_version` like every other sample.
+
+### Game setup (2026-12-03)
+
+The app can now make a crew, an invite and a game with no service key. The
+rules are in `~/scratch/game-setup/SPEC.md`; the screens and their testIDs are
+in [`game-setup.md`](game-setup.md). The contract is
+`supabase/migrations/20261203120000_game_setup.sql`, whose function bodies
+raise `not implemented` until the database slice fills them in.
+
+Two columns and one index:
+
+| Change | Why |
+|---|---|
+| `games.created_by_user_id` | Who set the game up. Null for a game a script or the repeat made, which have no person behind them. `cancel_game` needs it: only the creator or the crew's owner may cancel (SPEC 3a). |
+| `crew_invites` unique on `crew_id where revoked_at is null` | C-3: one working link per crew. It is what stops `replace_crew_invite` from leaving two codes alive. |
+| No column for "one game at a time" | G-1 is a check across rows, which this model keeps as an app rule. `set_up_game` enforces it under a `for update` lock on the crew row, the way `join_crew` enforces "at most 8 members". A `games` row with no `first_day` has never been set up and does not count as a game, so it must not block setup. |
+
+`games.voided_at` now means two things: the owner's week reset, and a game
+cancelled before it started (G-8). A cancelled game is not in past games.
+
+The six functions the app calls. All are `security definer`, `set search_path
+= ''`, revoked from `public` and `anon`, and granted to `authenticated`. None
+of them is granted to `service_role`: they are all a signed-in person's call.
+
+| Function | Arguments | Returns | Refusals (SPEC 6) | May call |
+|---|---|---|---|---|
+| `create_crew` | `p_name text, p_birth_year int, p_sex text, p_weight_kg numeric, p_goal text` | `table (status text, crew_id uuid, invite_code text)` | `already_in_crew` (C-5, or the same tap twice: `crew_id` is the crew they are in, and Home opens on it), `invalid_name` | any signed-in person |
+| `set_up_game` | `p_crew_id uuid, p_first_day date, p_last_day date, p_buy_in_cents int, p_currency text, p_repeats boolean, p_time_zone text` | `table (status text, game_id uuid)` | `not_member`, `game_exists` (G-1; `game_id` is the game that won), `start_passed` (G-3), `invalid_dates` (G-2, G-4), `invalid_buy_in` (G-5), `unknown_time_zone` | any member |
+| `cancel_game` | `p_game_id uuid` | `text` | `not_found`, `not_allowed`, `already_started` | the creator or the crew's owner |
+| `set_game_repeats` | `p_game_id uuid, p_repeats boolean` | `text` | `not_found`, `not_allowed`, `game_over` | any member |
+| `replace_crew_invite` | `p_crew_id uuid` | `table (status text, code text)` | `not_found`, `not_allowed` | the crew's owner (C-4) |
+| `setup_view` | `p_crew_id uuid` | `jsonb` | none; a non-member gets `crew` null and every flag false | any signed-in person |
+
+`set_up_game` runs `start_game()` on the game it writes, so the days, the
+players and the targets exist from the moment of setup and the start date is
+what starts the game (SPEC 3e). `start_game` itself is unchanged and stays
+`service_role` only, which is why the app never needs execute on it.
+
+`setup_view` is the one reader both Home and the crew screen use for what
+`game_board` does not already give them: the invite code, the buy-in, the
+currency, the repeat flag and what this caller is allowed to do. Its shape is
+`SetupView` in `src/lib/game-setup.ts`.
+
+Three things this section does **not** decide:
+
+1. The buy-in the setup rows open on ($0 or $10) is still with Tyler. There is
+   no default in the database, in `src/` or here. The screen always sends an
+   amount.
+2. SPEC 9.6 (joining a crew adds the person to the upcoming game) and 9.7
+   (targets freeze at the start, not at setup) are behaviour. They change
+   `join_crew` and `start_game`, which this contract does not touch.
+3. SPEC 9.8 (the repeat's length counted in days, not hours) is behaviour in
+   `finish_due_games`, likewise untouched.
 
 ## Step 7: sign-in
 
