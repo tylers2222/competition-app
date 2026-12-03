@@ -110,3 +110,26 @@ tags:
     visible: "(Checking what you have\\.|[0-9]+ of [0-9]+ done\\..*|Could not read Apple Health\\.)"
     timeout: 20000
 - takeScreenshot: 11-get-ready
+
+# Two screens Home's rows open, each with a way back (docs/pre-game-contract.md).
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: "Your last 7 days, not scored"
+    timeout: 20000
+- tapOn: "[0-9]+ (is|are) in.*"
+- extendedWaitUntil:
+    visible: "In this crew"
+    timeout: 20000
+- takeScreenshot: 12-the-crew
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: "Your last 7 days, not scored"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "How points work.*"
+    direction: DOWN
+- tapOn: "How points work.*"
+- extendedWaitUntil:
+    visible: "On your target, Full points"
+    timeout: 20000
+- takeScreenshot: 13-how-points-work

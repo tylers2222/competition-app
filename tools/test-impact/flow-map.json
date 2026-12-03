@@ -20,7 +20,9 @@
       "src/app/health.tsx",
       "src/app/crew.tsx",
       "src/app/home.tsx",
-      "src/app/get-ready.tsx"
+      "src/app/get-ready.tsx",
+      "src/app/crew-members.tsx",
+      "src/app/how-points-work.tsx"
     ],
     "no-name-from-apple.yaml": [
       "src/app/index.tsx",
