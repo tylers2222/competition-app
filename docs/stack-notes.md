@@ -25,6 +25,7 @@ Verified facts about the libraries and tools in this app. One heading per librar
 - Flags (trust `npx maestro-runner --help` over the docs site, which lags): global flags (`--platform`, `--device`, `--driver`, `--app-file`) go before `test`; `--format junit --output <file> --test-output-dir <dir>` work as in Maestro, but the test output dir gets a timestamp subfolder. Driver start timeout is `MAESTRO_DRIVER_START_TIMEOUT` in seconds (Maestro's was `MAESTRO_DRIVER_STARTUP_TIMEOUT` in ms). Source: `--help` of 1.1.31 (2 Dec 2026).
 - On devicelab iOS, `launchApp clearState` reinstalls the app from a copy staged from `--app-file`, so pass `--app-file`. Text and id selectors match the whole value, case-insensitively (since 1.1.28). Source: https://devicelab.dev/open-source/maestro-runner/docs/flow-commands (2 Dec 2026).
 - Two simulators with `--parallel 2` on the 3-CPU macos-26 runner: boot took 11m17s and the second install timed out (run 46856381892), so CI uses one.
+- Keep the `simctl install` before maestro-runner, though maestro-runner installs the app again. Without it 3 of 4 runs failed just after the simulator boot: two got a 504 from the local Supabase sign-in, one had the driver's agent install killed. Source: competition-app runs 47064787502, 47064857209, 47064832751 (3 Dec 2026).
 
 ## Maestro flow format
 
