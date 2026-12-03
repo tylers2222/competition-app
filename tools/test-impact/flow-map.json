@@ -50,11 +50,27 @@
       "src/app/log.tsx",
       "src/app/task.tsx"
     ],
-    "home-member-game.yaml": [
+    "home-challenges.yaml": [
       "src/app/index.tsx",
       "src/app/sign-in.tsx",
       "src/app/home.tsx",
-      "src/app/member.tsx"
+      "src/app/member.tsx",
+      "src/app/challenge-ask.tsx",
+      "src/app/challenge.tsx",
+      "src/app/ask-data.tsx",
+      "src/app/show-data.tsx",
+      "src/app/shown.tsx"
+    ],
+    "home-game-ends.yaml": [
+      "src/app/index.tsx",
+      "src/app/sign-in.tsx",
+      "src/app/home.tsx",
+      "src/app/result.tsx",
+      "src/app/debt.tsx",
+      "src/app/you.tsx",
+      "src/app/you-goal.tsx",
+      "src/app/past-games.tsx",
+      "src/app/pot.tsx"
     ]
   }
 }

@@ -3,19 +3,131 @@ name: The game ends, the pot and You
 tags:
   - home
 ---
+# Priya in Ended Crew (docs/local-sign-in.md): the result opens itself.
 - runFlow: subflows/launch-fresh.yaml
-- assertVisible: "Compete on Anything"
-- takeScreenshot: 01-sign-in
-# Still waiting on a sign-in test hook: on the first open after a game ends,
-# assert the result opens itself once, that the final places match the
-# ledger (E-1), that ties share a place (E-2), and that it does not open
-# again on the next launch. Open the debt from it and assert only the payer
-# sees "Mark as paid" and only the payee sees "I got it", after it is marked
-# (P-3), and that no screen names a payment app or an account (P-4). Assert
-# the pot choice opens for a game with a buy-in while the window is open,
-# that the amount is the game's (N-2), and that it cannot be changed after
-# the window closes (N-1). Last, open You from your own face on Home and
-# assert Change photo replaces the face everywhere (Y-2), that a goal or
-# weight change says it counts from the next game (Y-1), that Food is not
-# tappable, and that Past games lists the ended games newest first and opens
-# each result (Y-3). One takeScreenshot after each screen.
+- extendedWaitUntil:
+    visible:
+      id: "test-sign-in-ended"
+    timeout: 20000
+- tapOn:
+    id: "test-sign-in-ended"
+- extendedWaitUntil:
+    visible: "Jonas won"
+    timeout: 40000
+- assertVisible: "1\\. Jonas\\. Winner\\. [\\d,]+"
+- assertVisible: "2\\. You\\. [\\d,]+"
+- assertVisible: "3\\. Dan\\. Last place\\. [\\d,]+"
+- takeScreenshot: 01-result
+
+# J4.2, the payer's side: marks it paid, and cannot confirm it (P-3, P-4).
+- tapOn: "You owe Jonas, \\$20"
+- extendedWaitUntil:
+    visible: "You marked it paid, Not yet"
+    timeout: 15000
+- assertVisible: "The app doesn't hold or send money\\. Pay Jonas the way you usually do\\."
+- assertNotVisible: "I got it"
+- takeScreenshot: 02-owed
+- tapOn: "Mark as paid"
+- extendedWaitUntil:
+    notVisible: "You marked it paid, Not yet"
+    timeout: 15000
+- assertVisible: "You marked it paid, .*"
+- assertVisible: "Jonas confirmed, Not yet"
+- assertNotVisible: "Mark as paid"
+- tapOn: "Back"
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "Back"
+- waitForAnimationToEnd:
+    timeout: 3000
+
+# The payee's side of the older game: Jonas marked it, Priya confirms it.
+- scrollUntilVisible:
+    element: "Jonas marked \\$20 paid\\..*"
+    centerElement: true
+- tapOn: "Jonas marked \\$20 paid\\..*"
+- extendedWaitUntil:
+    visible: "You confirmed, Not yet"
+    timeout: 15000
+- assertNotVisible: "Mark as paid"
+- tapOn: "I got it"
+- extendedWaitUntil:
+    notVisible: "You confirmed, Not yet"
+    timeout: 15000
+- assertVisible: "You confirmed, .*"
+- takeScreenshot: 03-confirmed
+- tapOn: "Back"
+- waitForAnimationToEnd:
+    timeout: 3000
+
+# J4.4: a goal change is saved, and counts from the next game (Y-1).
+- scrollUntilVisible:
+    element: "You"
+    direction: UP
+- tapOn: "You"
+- extendedWaitUntil:
+    visible: "Goal, Cutting"
+    timeout: 15000
+- tapOn: "Goal, Cutting"
+- extendedWaitUntil:
+    visible: "What's your goal\\?"
+    timeout: 15000
+- assertVisible: "A change counts from the next game\\."
+- tapOn: "Bulking\\..*"
+- tapOn: "Save"
+- extendedWaitUntil:
+    notVisible: "What's your goal\\?"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+# You reads its rows when it opens, so it is opened again.
+- tapOn: "Back"
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "You"
+- extendedWaitUntil:
+    visible: "Goal, Bulking"
+    timeout: 15000
+- takeScreenshot: 04-you
+
+# Y-3: past games, newest first, each opening its result.
+- scrollUntilVisible:
+    element: "Past games, 2"
+    centerElement: true
+- tapOn: "Past games, 2"
+- extendedWaitUntil:
+    visible:
+      text: ".*, Winner\\. [\\d,]+ points\\."
+      below: ".*, 2nd of 3\\. [\\d,]+ points\\."
+    timeout: 15000
+- takeScreenshot: 05-past-games
+- tapOn: ".*, Winner\\. [\\d,]+ points\\."
+- extendedWaitUntil:
+    visible: "You won"
+    timeout: 15000
+
+# J4.3: Priya in Pot Crew. The pot choice opens itself, for the game's own
+# amount, and the choice is saved (N-1, N-2).
+- runFlow: subflows/launch-fresh.yaml
+- extendedWaitUntil:
+    visible:
+      id: "test-sign-in-pot"
+    timeout: 20000
+- tapOn:
+    id: "test-sign-in-pot"
+- extendedWaitUntil:
+    visible: "The pot, \\$20 each"
+    timeout: 40000
+- assertVisible: "I'm in for \\$20\\..*"
+- takeScreenshot: 06-pot
+- tapOn: "Play without the pot\\..*"
+- tapOn: "Play"
+- extendedWaitUntil:
+    visible: "The game starts .*"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "You"
+- extendedWaitUntil:
+    visible: "The pot, Not in"
+    timeout: 15000
