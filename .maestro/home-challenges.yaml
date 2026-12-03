@@ -167,7 +167,7 @@ tags:
     timeout: 15000
 - assertVisible: "\\d\\w\\w\\. [\\d,]+ points, \\+\\d+ today\\."
 - assertVisible: "You can see Jonas's sleep, This game so far"
-- assertVisible: "Sleep\\. (From Health|\\d+ nights in a row)\\.( multiplier [\\d.]+\\.)? \\+\\d+"
+- assertVisible: "Sleep\\. Counting\\. \\+\\d+ so far"
 - takeScreenshot: 09-member
 
 # G-5: a row with no points opens nothing, so the button is still there (G-6).
@@ -206,7 +206,7 @@ tags:
 
 # J2.2: challenge a score. Asking is a yes, and it can be asked once (C-1,
 # C-2, C-4).
-- tapOn: "Sleep\\. .*"
+- tapOn: "Sleep\\. Counting\\..*"
 - extendedWaitUntil:
     visible: "Challenge Jonas's sleep\\?"
     timeout: 15000
@@ -220,7 +220,7 @@ tags:
 - tapOn: "Back"
 - waitForAnimationToEnd:
     timeout: 3000
-- tapOn: "Sleep\\. .*"
+- tapOn: "Sleep\\. Counting\\..*"
 - extendedWaitUntil:
     visible: "This score was already challenged\\."
     timeout: 15000
