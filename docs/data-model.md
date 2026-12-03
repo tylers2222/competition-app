@@ -337,26 +337,26 @@ window are columns of `scoring_settings`, pinned per game by
 
 ### Game setup (2026-12-03)
 
-The app can now make a crew, an invite and a game with no service key. The
+This lets the app make a crew, an invite and a game with no service key. The
 rules are in `~/scratch/game-setup/SPEC.md`; the screens and their testIDs are
 in [`game-setup.md`](game-setup.md). The contract is
 `supabase/migrations/20261203120000_game_setup.sql`, whose function bodies
 raise `not implemented` until the database slice fills them in.
 
-Two columns and one index:
+What changes in the tables:
 
 | Change | Why |
 |---|---|
 | `games.created_by_user_id` | Who set the game up. Null for a game a script or the repeat made, which have no person behind them. `cancel_game` needs it: only the creator or the crew's owner may cancel (SPEC 3a). |
-| `crew_invites` unique on `crew_id where revoked_at is null` | C-3: one working link per crew. It is what stops `replace_crew_invite` from leaving two codes alive. |
+| No column for "one working link" | C-3 is a rule on `crew_invites`. The database slice enforces it in its own migration. |
 | No column for "one game at a time" | G-1 is a check across rows, which this model keeps as an app rule. `set_up_game` enforces it under a `for update` lock on the crew row, the way `join_crew` enforces "at most 8 members". A `games` row with no `first_day` has never been set up and does not count as a game, so it must not block setup. |
 
 `games.voided_at` now means two things: the owner's week reset, and a game
 cancelled before it started (G-8). A cancelled game is not in past games.
 
 The six functions the app calls. All are `security definer`, `set search_path
-= ''`, revoked from `public` and `anon`, and granted to `authenticated`. None
-of them is granted to `service_role`: they are all a signed-in person's call.
+= ''`, closed to every role, then granted to `authenticated` only. Each name must
+also be added to `APP_CALLABLE` in `tests/integration/scoring-access.test.ts`.
 
 | Function | Arguments | Returns | Refusals (SPEC 6) | May call |
 |---|---|---|---|---|

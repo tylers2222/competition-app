@@ -26,6 +26,8 @@ export const SETUP_IDS = {
   inviteCopy: 'crew-invite-copy',
   /** C-4, owner only. Not drawn on the frame; the rule asks for it. */
   inviteReplace: 'crew-invite-replace',
+  /** G-6: turn the repeat off or on after the game is set. Not on the frame. */
+  gameRepeatToggle: 'crew-repeat-toggle',
   cancelGame: 'crew-cancel-game',
   /** The confirm step of cancelling. G-7 makes cancel the only undo. */
   cancelConfirm: 'crew-cancel-confirm',

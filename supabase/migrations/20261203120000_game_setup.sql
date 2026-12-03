@@ -30,17 +30,8 @@ alter table public.games
 create index if not exists games_created_by_idx
   on public.games (created_by_user_id);
 
--- C-3 and SPEC 9.9: one working invite link per crew. A live invite is
--- `revoked_at is null`, as everywhere else in this schema. The index is what
--- makes a second live invite impossible, so `replace_crew_invite` cannot
--- leave two codes working even if two owners tap at once.
---
--- It is additive, but it is a constraint: it fails to apply if a crew already
--- has two live invites. Nothing in src/ or supabase/scripts/ writes a second
--- one today (checked on 09db0fc), so on the live database this is expected to
--- hold. Whoever applies it checks first.
-create unique index if not exists crew_invites_one_live_per_crew
-  on public.crew_invites (crew_id) where revoked_at is null;
+-- C-3 (one working link per crew) is a rule, so it is not here: the database
+-- slice enforces it in its own migration.
 
 -- G-1 ("a crew has one game at a time") is not a constraint. It is a check
 -- across rows, which this schema keeps as an app rule (docs/data-model.md,
@@ -102,7 +93,8 @@ $$;
 --   start_passed       G-3. p_first_day is today or earlier in p_time_zone.
 --                      Midnight passed while the screen was open.
 --   invalid_dates      last day before first day, or more than 90 days (G-4).
---   invalid_buy_in     outside 0 to 100000 cents, or not a whole cent.
+--   invalid_buy_in     outside 0 to 100000 cents, or not a multiple of 100
+--                      (G-5: a whole amount, never 10.50).
 --   unknown_time_zone  p_time_zone is not a zone this server knows
 --                      (`known_time_zone`).
 -- May call: authenticated.
@@ -169,8 +161,7 @@ end;
 $$;
 
 -- C-4. Only the owner replaces the link. The old code stops working at once:
--- the live invite is revoked and a new one is created in the same statement,
--- which `crew_invites_one_live_per_crew` above makes atomic.
+-- the live invite is revoked and a new one is created in one transaction.
 --
 -- status: 'ok' | 'not_found' | 'not_allowed'
 --   not_allowed  the caller is a member but not the owner. A member who taps
@@ -235,19 +226,17 @@ $$;
 -- 3. Privileges
 -- ---------------------------------------------------------------------------
 
--- Supabase grants execute on a new function to public, which anon belongs to,
--- so each one is revoked and then granted to the role that may call it. These
--- six are all called by a signed-in person; none of them is a service_role
--- job, and none is a helper another function needs a grant for.
+-- The same shape as the first-run migration: nobody has execute, then the one
+-- role that calls it does. A signed-in person calls all six.
 
 revoke all on function public.create_crew(text, int, text, numeric, text)
-  from public, anon;
+  from public, anon, authenticated, service_role;
 revoke all on function public.set_up_game(uuid, date, date, int, text, boolean, text)
-  from public, anon;
-revoke all on function public.cancel_game(uuid)                  from public, anon;
-revoke all on function public.set_game_repeats(uuid, boolean)     from public, anon;
-revoke all on function public.replace_crew_invite(uuid)           from public, anon;
-revoke all on function public.setup_view(uuid)                    from public, anon;
+  from public, anon, authenticated, service_role;
+revoke all on function public.cancel_game(uuid)                  from public, anon, authenticated, service_role;
+revoke all on function public.set_game_repeats(uuid, boolean)     from public, anon, authenticated, service_role;
+revoke all on function public.replace_crew_invite(uuid)           from public, anon, authenticated, service_role;
+revoke all on function public.setup_view(uuid)                    from public, anon, authenticated, service_role;
 
 grant execute on function public.create_crew(text, int, text, numeric, text)
   to authenticated;

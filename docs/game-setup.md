@@ -26,7 +26,8 @@ the owner of the screen mounts it.
 | `src/app/no-crew.tsx` | yes | none | crew/invite screens | Frame 5. "Start a crew" → `/name-crew`; "Enter a code" → `/enter-code`. |
 | `src/app/name-crew.tsx` | yes | none | crew/invite screens | Frame 6. One field, then Continue. C-2: the questions follow for a person with no saved answers. |
 | `src/app/enter-code.tsx` | no | none | crew/invite screens | Unchanged behaviour. It stops being the crewless landing screen; `/no-crew` is. |
-| `src/lib/model.ts` | no | — | crew/invite screens | The launch table sends a crewless person to `/no-crew`, not `/enter-code`. |
+| `src/lib/model.ts` | no | — | crew/invite screens | The launch table sends a crewless person to `/no-crew`, not `/enter-code`. The guard blocks any route it does not know: add `no-crew` and `name-crew` to `Route`, `KNOWN_ROUTES` and `BEFORE_CREW`, or the two screens never show. |
+| `src/app/q/goal.tsx`, `src/lib/first-run-state.tsx` | no | — | crew/invite screens | The last question calls `createCrew` instead of `joinCrew` when the person came from `/name-crew` (C-2). |
 | `src/lib/game-setup.ts` | yes | — | game screens | Types for both slices, plus `setupView`, `setUpGame`, `cancelGame`, `setGameRepeats`. |
 | `src/lib/crew-setup.ts` | yes | — | crew/invite screens | `createCrew`, `replaceCrewInvite`. |
 | `src/lib/test-ids.ts` | yes | — | **nobody edits it** | The ids below. Both screen slices and the Maestro slice import it. A change to it is a change to the contract. |
@@ -53,6 +54,7 @@ same word.
 | The invite code (tap to share) | `crew-invite-code` | Crew, game set |
 | Copy | `crew-invite-copy` | Crew, game set |
 | Replace the link (owner only, C-4) | `crew-invite-replace` | Crew |
+| Go again, after the game is set (any member, G-6) | `crew-repeat-toggle` | Crew, game set |
 | Cancel this game | `crew-cancel-game` | Crew, game set |
 | Confirm the cancel | `crew-cancel-confirm` | Crew, game set |
 | Start a crew | `no-crew-start-a-crew` | No crew yet |
@@ -60,8 +62,11 @@ same word.
 | The crew name field | `crew-name-field` | Name your crew |
 | Continue | `crew-name-continue` | Name your crew |
 
-`crew-invite-replace` is not on the frame. C-4 asks for it, so it has an id;
-where it sits is the crew slice's call.
+`crew-invite-replace` (C-4) and `crew-repeat-toggle` (G-6) are not on the
+frame, but the spec needs them. The crew slice places the first, and the game
+slice places the second in `<GameFacts>`.
+
+After a cancel, the app goes back to `/home?crewId=`, which shows the setup rows.
 
 ## Open, and not decided here
 
