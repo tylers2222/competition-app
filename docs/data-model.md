@@ -373,8 +373,8 @@ also in `APP_CALLABLE` in `tests/integration/scoring-access.test.ts`.
 `close_due_days` for each game of the crew that has ended and has no
 `results_frozen_at`. That is how a repeating game's successor exists before the
 G-1 check, instead of a second game being written beside it. Then G-1, then the
-zone, the dates, the start date and the buy-in. A null is a refusal and never a
-default. The dates are the facts the game keeps: `starts_at` is midnight of the
+zone, the dates, the start date and the buy-in. A missing date or buy-in is a
+refusal. The dates are the facts the game keeps: `starts_at` is midnight of the
 first day and `ends_at` is midnight after the last, both in the game's zone. A
 null currency is `USD`, and a currency that is not three letters is
 `invalid_buy_in`, because an amount and its currency are one input. Last it
