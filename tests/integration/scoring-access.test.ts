@@ -16,6 +16,7 @@ import {
   scoredDay,
   sql,
 } from './helpers/stack';
+import { privateNumberIn } from './helpers/privacy';
 
 /**
  * The twenty-five tables the home migrations add: fifteen for scoring, nine
@@ -151,7 +152,7 @@ describe('B-8: a member cannot reach another member s numbers', () => {
 
     const text = JSON.stringify(view);
 
-    expect(text).not.toContain(String(SECRET_STEPS));
+    expect(privateNumberIn(view, SECRET_STEPS)).toBeNull();
     expect(text).not.toContain(SECRET_WORDS);
     expect(text).not.toContain('example.test');
     // No reason, no value, no target: a reason can hold a raw number.
@@ -182,7 +183,7 @@ describe('B-8: a member cannot reach another member s numbers', () => {
     const { data: board } = await nosy.client.rpc('game_board', { p_crew_id: game.crewId });
     const boardText = JSON.stringify(board);
 
-    expect(boardText).not.toContain(String(SECRET_STEPS));
+    expect(privateNumberIn(board, SECRET_STEPS)).toBeNull();
     expect(boardText).not.toContain(SECRET_WORDS);
 
     // And the task's own screen belongs to its owner.
@@ -209,7 +210,7 @@ describe('B-8: a member cannot reach another member s numbers', () => {
       p_local_date: addDays(game.today, -2),
     });
 
-    expect(JSON.stringify(detail)).not.toContain(String(SECRET_STEPS));
+    expect(privateNumberIn(detail, SECRET_STEPS)).toBeNull();
 
     const { data: config } = await nosy.client.rpc('scoring_config', {
       p_game_id: game.gameId,
