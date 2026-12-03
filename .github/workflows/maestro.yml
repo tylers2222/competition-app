@@ -273,6 +273,14 @@ jobs:
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
 
+      - name: Restore the Supabase stack
+        if: steps.impact.outputs.zero != 'true'
+        id: supabase-stack
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.supabase/cache/stack
+          key: supabase-stack-${{ runner.os }}-${{ runner.arch }}-${{ env.SUPABASE_CLI_VERSION }}
+
       - name: Start local Supabase and seed the test user
         if: steps.impact.outputs.zero != 'true'
         run: |
@@ -287,6 +295,13 @@ jobs:
             echo "EXPO_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY"
           } >> "$GITHUB_ENV"
           echo "Bundle points at $API_URL"
+
+      - name: Save the Supabase stack
+        if: steps.impact.outputs.zero != 'true' && steps.supabase-stack.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.supabase/cache/stack
+          key: ${{ steps.supabase-stack.outputs.cache-primary-key }}
 
       # A Release .app embeds its JS bundle, so a restored app would run the
       # screens of the commit that built it. Every run bundles the current
