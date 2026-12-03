@@ -21,9 +21,9 @@ import type { Game } from './scoring';
  * a read that never got through must not be reported as "still no food in
  * Apple Health" (X-17).
  *
- * `offline` is apart from `failed` for the same reason one step on: the
- * error is caught here, so without this the screen could not tell a Health
- * read that failed from a write with no connection, and said the first.
+ * `offline` is apart from `failed` for the same reason, one step on. The
+ * error is caught here, so without it the screen cannot tell a Health read
+ * that failed from a write that never got through, and said the first.
  */
 export type PushResult = 'scored' | 'unchanged' | 'failed' | 'offline';
 

@@ -73,9 +73,9 @@ export function saveFailureMessage(kind: FailureKind): string {
  * `fetch failed` covers both Node and the phone: Expo's fetch reports every
  * native reason as `fetch failed: Could not connect to the server.`.
  *
- * A bare `timeout` was here and is deliberately not: the database says
- * `canceling statement due to statement timeout` when a query of its own
- * runs too long, and that server answered.
+ * A bare `timeout` is deliberately not one of them. The database says
+ * `canceling statement due to statement timeout` when one of its own
+ * queries runs too long, and that is a server that answered.
  */
 const NEVER_REACHED_THE_SERVER =
   /fetch failed|network request failed|failed to fetch|network error|aborted due to timeout/i;
