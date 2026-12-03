@@ -273,6 +273,10 @@ jobs:
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
 
+      # The native runtime's downloads (231 MB). Restore plus start took a
+      # median 22.5 s, against 29.5 s with nothing cached (10 runs each, run
+      # 47043615554). Saved on master only, like the compilation cache: the
+      # repo's caches are at the 10 GB limit, and PRs restore master's copy.
       - name: Restore the Supabase stack
         if: steps.impact.outputs.zero != 'true'
         id: supabase-stack
@@ -297,7 +301,7 @@ jobs:
           echo "Bundle points at $API_URL"
 
       - name: Save the Supabase stack
-        if: steps.impact.outputs.zero != 'true' && steps.supabase-stack.outputs.cache-hit != 'true'
+        if: steps.impact.outputs.zero != 'true' && github.ref == 'refs/heads/master' && steps.supabase-stack.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ~/.supabase/cache/stack
