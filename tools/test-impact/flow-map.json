@@ -3,7 +3,7 @@
     "Which screens each Maestro flow goes through. tools/test-impact/impact.mjs reads it on pull requests.",
     "A changed file under src/ or assets/ runs every flow with a screen here that is the file or imports it, directly or through other files.",
     "Every flow launches a fresh install, which opens src/app/index.tsx and lands on src/app/sign-in.tsx, so both are in every flow.",
-    "onboarding-happy-path.yaml signs in through .maestro/subflows/sign-in-test-user.yaml and reaches every screen listed for it. The other flows list the screens their comments plan to reach once they use the same sign-in.",
+    "onboarding-happy-path.yaml and no-name-health-refused.yaml sign in and reach every screen listed for them. The other flows list the screens their comments plan to reach once they sign in too.",
     "A screen in no flow, a flow in .maestro/ that is not here, or an edit to this file runs every flow."
   ],
   "flows": {
@@ -20,15 +20,10 @@
       "src/app/health.tsx",
       "src/app/crew.tsx"
     ],
-    "no-name-from-apple.yaml": [
+    "no-name-health-refused.yaml": [
       "src/app/index.tsx",
       "src/app/sign-in.tsx",
       "src/app/name.tsx",
-      "src/app/invitations.tsx"
-    ],
-    "health-refused.yaml": [
-      "src/app/index.tsx",
-      "src/app/sign-in.tsx",
       "src/app/invitations.tsx",
       "src/app/q/_layout.tsx",
       "src/app/q/birth-year.tsx",

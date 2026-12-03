@@ -1,0 +1,89 @@
+appId: ${APP_ID}
+name: No name from Apple, Health refused
+tags:
+  - onboarding
+---
+- runFlow: subflows/launch-fresh.yaml
+# The seeded person with no name and one invitation (docs/local-sign-in.md).
+- extendedWaitUntil:
+    visible:
+      id: "test-sign-in-no-name"
+    timeout: 20000
+- takeScreenshot: 01-sign-in
+- tapOn:
+    id: "test-sign-in-no-name"
+
+# Screen N: no name on the account, so the app asks for one (SN-1).
+- extendedWaitUntil:
+    visible: "What should your crew call you\\?"
+    timeout: 30000
+- tapOn: "Your first name"
+- inputText: "Robin"
+- takeScreenshot: 02-name
+- tapOn: "Continue"
+
+# Screen 2: the name is saved, so the launch table goes on to the invitation.
+- extendedWaitUntil:
+    visible: "Invitations"
+    timeout: 20000
+- assertVisible: "No Name Crew"
+- takeScreenshot: 03-invitations
+- tapOn: "Join"
+
+# Screen 3: the wheel starts on this year minus 30, so Continue is enabled.
+- extendedWaitUntil:
+    visible: "Sets your targets. Only you see it."
+    timeout: 10000
+- takeScreenshot: 04-birth-year
+- tapOn: "Continue"
+
+# Screen 4: Continue is disabled until a sex is chosen.
+- extendedWaitUntil:
+    visible: "Targets differ by sex."
+    timeout: 10000
+- tapOn: "Female"
+- takeScreenshot: 05-sex
+- tapOn: "Continue"
+
+# Screen 5: the default weight is a valid answer.
+- extendedWaitUntil:
+    visible: "Sets your food target."
+    timeout: 10000
+- takeScreenshot: 06-weight
+- tapOn: "Continue"
+
+# Screen 6: Continue saves the answers and joins the crew in one call.
+- extendedWaitUntil:
+    visible: "What's your goal\\?"
+    timeout: 10000
+# A Choice row is one element labelled "<label>. <caption>" (Choice.tsx).
+- tapOn: "Cutting\\. Lose fat"
+- takeScreenshot: 07-goal
+- tapOn: "Continue"
+
+# Screen P: the simulator has no camera, so the flow skips the photo (SP-7).
+- extendedWaitUntil:
+    visible: "Add a selfie"
+    timeout: 20000
+- takeScreenshot: 08-photo
+- tapOn: "Not now"
+
+# Screen 7: Continue opens Apple's Health sheet (S7-2).
+- extendedWaitUntil:
+    visible: "Skip the logging"
+    timeout: 20000
+- takeScreenshot: 09-health
+- tapOn: "Continue"
+# Apple's sheet. Refuse it. Apple writes a curly apostrophe, so "." matches it.
+- extendedWaitUntil:
+    visible: "Don.t Allow"
+    timeout: 20000
+- takeScreenshot: 10-health-sheet
+- tapOn: "Don.t Allow"
+
+# Screen 8: a refusal goes on like a yes (S7-4), and the typed name is there.
+- extendedWaitUntil:
+    visible: "You're in, Robin"
+    timeout: 20000
+- assertVisible: "Go to the board"
+- takeScreenshot: 11-in-the-crew
