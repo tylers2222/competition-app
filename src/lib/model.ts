@@ -40,6 +40,7 @@ export const QUESTION_COUNT = QUESTION_STEPS.length;
  * next launch returns to the question they left with their answers kept.
  */
 export type PendingJoin = {
+  kind: 'join';
   openingId: string;
   crewId: string;
   crewName: string;
@@ -54,6 +55,26 @@ export type PendingJoin = {
   step: QuestionStep;
 };
 
+/**
+ * C-1 and C-2: the same thing for "create a crew". The name is typed on
+ * Name your crew and saved with the answers by `createCrew` on the last
+ * question, so until then it lives here and Back prefills the field with it.
+ */
+export type PendingCreate = {
+  kind: 'create';
+  /** C-1: 1 to 40 characters, already trimmed. */
+  name: string;
+  step: QuestionStep;
+};
+
+/**
+ * The one choice the phone remembers. A person can be partway into joining a
+ * crew or partway into creating one, never both, so it is one slot under one
+ * key and the last choice wins. Writing it as a union rather than two slots
+ * is what makes "both at once" unrepresentable.
+ */
+export type PendingChoice = PendingJoin | PendingCreate;
+
 /** Everything the launch table asks about, and nothing else. */
 export type LaunchFacts = {
   signedIn: boolean;
@@ -63,7 +84,7 @@ export type LaunchFacts = {
   /** The crew joined last, which screen 8 opens on (L-2). */
   lastCrewId: string | null;
   invitationCount: number;
-  pendingJoin: PendingJoin | null;
+  pendingChoice: PendingChoice | null;
   photoStepDone: boolean;
   healthAsked: boolean;
 };
@@ -72,7 +93,10 @@ export type Destination =
   | { screen: 'sign-in' }
   | { screen: 'name' }
   | { screen: 'invitations' }
-  | { screen: 'enter-code' }
+  /** Frame screen 5: where a crewless person with no invitation lands. */
+  | { screen: 'no-crew' }
+  /** Frame screen 6. Not a launch answer; Back from birth year names it. */
+  | { screen: 'name-crew' }
   | { screen: 'question'; step: QuestionStep }
   | { screen: 'photo' }
   | { screen: 'health' }
@@ -92,11 +116,12 @@ export function routeForLaunch(facts: LaunchFacts): Destination {
 
   if (!facts.hasName) return { screen: 'name' };
 
-  // Chose Join, and the answers are not saved yet: the question they left.
-  // Only reachable while they are in no crew, because a complete profile
-  // joins at once (S2-5) and an incomplete one cannot be in a crew at all.
-  if (facts.pendingJoin && !facts.inCrew) {
-    return { screen: 'question', step: facts.pendingJoin.step };
+  // Chose Join or Start a crew, and the answers are not saved yet: the
+  // question they left. Only reachable while they are in no crew, because a
+  // complete profile joins or creates at once (S2-5, C-2) and an incomplete
+  // one cannot be in a crew at all.
+  if (facts.pendingChoice && !facts.inCrew) {
+    return { screen: 'question', step: facts.pendingChoice.step };
   }
 
   if (facts.inCrew) {
@@ -113,12 +138,12 @@ export function routeForLaunch(facts: LaunchFacts): Destination {
     // function total rather than asserting.
     return facts.lastCrewId
       ? { screen: 'home', crewId: facts.lastCrewId }
-      : { screen: 'enter-code' };
+      : { screen: 'no-crew' };
   }
 
   return facts.invitationCount > 0
     ? { screen: 'invitations' }
-    : { screen: 'enter-code' };
+    : { screen: 'no-crew' };
 }
 
 /**
@@ -126,20 +151,22 @@ export function routeForLaunch(facts: LaunchFacts): Destination {
  *
  * S4-4, S5-5 and S6-6 give every question a Back. On a relaunch the launch
  * table opens the question they left as the only screen, so Back has to name
- * the screen it goes to rather than pop one. Birth year goes back to screen 2
- * or 2b, where Join was tapped, which is what lets S2-4 choose another crew.
+ * the screen it goes to rather than pop one. Birth year goes back to where
+ * the choice was made, which is what lets S2-4 choose another crew: the card
+ * they tapped Join on, or Name your crew when they are creating one.
  */
 export function backDestinationFor(
   step: QuestionStep,
   invitationCount: number,
+  pending: PendingChoice | null,
 ): Destination {
   const index = QUESTION_STEPS.indexOf(step);
 
-  if (index <= 0) {
-    return invitationCount > 0 ? { screen: 'invitations' } : { screen: 'enter-code' };
-  }
+  if (index > 0) return { screen: 'question', step: QUESTION_STEPS[index - 1]! };
 
-  return { screen: 'question', step: QUESTION_STEPS[index - 1]! };
+  if (pending?.kind === 'create') return { screen: 'name-crew' };
+
+  return invitationCount > 0 ? { screen: 'invitations' } : { screen: 'no-crew' };
 }
 
 /** The route each destination maps to, kept beside the table it serves. */
@@ -151,8 +178,10 @@ export function hrefFor(destination: Destination): string {
       return '/name';
     case 'invitations':
       return '/invitations';
-    case 'enter-code':
-      return '/enter-code';
+    case 'no-crew':
+      return '/no-crew';
+    case 'name-crew':
+      return '/name-crew';
     case 'question':
       return `/q/${destination.step}`;
     case 'photo':
@@ -164,9 +193,22 @@ export function hrefFor(destination: Destination): string {
   }
 }
 
-/** Screen 8, which screen 7 pushes and which is no launch destination. */
+/**
+ * The crew screen, frame screen 3: the invite, who is in and the game's
+ * facts. This is the plain way in, which the game screens use.
+ */
 export function crewHref(crewId: string): string {
   return `/crew?crewId=${encodeURIComponent(crewId)}`;
+}
+
+/**
+ * The other way into the same route: screen 8's "You're in", which screen 7
+ * pushes at the end of first-run and which is no launch destination. The
+ * param is what tells the two entries apart, so the plain href above cannot
+ * land anyone on a screen with no way back.
+ */
+export function crewWelcomeHref(crewId: string): string {
+  return `${crewHref(crewId)}&welcome=1`;
 }
 
 /**
@@ -179,6 +221,8 @@ export type Route =
   | 'name'
   | 'invitations'
   | 'enter-code'
+  | 'no-crew'
+  | 'name-crew'
   | 'question'
   | 'photo'
   | 'health'
@@ -212,6 +256,8 @@ const KNOWN_ROUTES: readonly Route[] = [
   'name',
   'invitations',
   'enter-code',
+  'no-crew',
+  'name-crew',
   'photo',
   'health',
   'crew',
@@ -265,7 +311,12 @@ export function routeFromPath(path: string): Route {
  */
 const INVITATIONS: readonly Route[] = ['invitations', 'enter-code'];
 
-const BEFORE_CREW: readonly Route[] = [...INVITATIONS, 'question'];
+/**
+ * C-5: the two crew-making screens are here and not in IN_CREW, so a member
+ * is never offered "create a crew". Home cannot switch crews yet, so a
+ * second crew would strand them.
+ */
+const BEFORE_CREW: readonly Route[] = [...INVITATIONS, 'no-crew', 'name-crew', 'question'];
 
 /**
  * The home screens join this group rather than making a third one. They all
@@ -300,7 +351,8 @@ const ALLOWED_ROUTES: Record<Destination['screen'], readonly Route[]> = {
   'sign-in': [],
   name: ['name'],
   invitations: BEFORE_CREW,
-  'enter-code': BEFORE_CREW,
+  'no-crew': BEFORE_CREW,
+  'name-crew': BEFORE_CREW,
   question: BEFORE_CREW,
   photo: IN_CREW,
   health: IN_CREW,

@@ -84,14 +84,17 @@ type TextProps = {
   /** X-6: the text button that started the wait spins where its label was. */
   busy?: boolean;
   tone?: 'tint' | 'muted';
+  /** For a Maestro flow to find the button. */
+  testID?: string;
 };
 
 /** The frame's "Decline", "Enter a code", "Choose a photo", "Not now". */
-export function TextButton({ label, onPress, disabled, busy, tone = 'tint' }: TextProps) {
+export function TextButton({ label, onPress, disabled, busy, tone = 'tint', testID }: TextProps) {
   const inactive = disabled || busy;
 
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: Boolean(inactive), busy: Boolean(busy) }}

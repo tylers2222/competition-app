@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import { useFirstRun } from '@/lib/first-run-state';
 import { QUESTION_COUNT, backDestinationFor, hrefFor, stepNumber } from '@/lib/model';
 import type { QuestionStep } from '@/lib/model';
+import { readPendingChoice } from '@/lib/store';
 import { MIN_TAP, color, radius, space, text } from '@/theme/tokens';
 
 type StepHeaderProps = {
@@ -35,7 +36,9 @@ export function StepHeader({ step }: StepHeaderProps) {
       return;
     }
 
-    router.replace(hrefFor(backDestinationFor(step, invitations.length)));
+    // Read now rather than from the context: Back is a tap, and the choice
+    // it goes back to is whichever one is on the phone at that moment.
+    router.replace(hrefFor(backDestinationFor(step, invitations.length, readPendingChoice())));
   }, [invitations.length, step]);
 
   return (
