@@ -72,6 +72,9 @@ crew_invites [icon: link, color: green] {
 }
 
 // Step 2: games (one period, one result, back to back)
+// created_by_user_id is the person who set the game up, which is who may
+// cancel it before it starts. It is empty for a game a script or the repeat
+// made, because neither has a person behind it.
 games [icon: flag, color: orange] {
   id uuid pk
   crew_id uuid fk
