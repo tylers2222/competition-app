@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
@@ -10,7 +10,7 @@ import * as backend from '@/lib/backend';
 import { MESSAGES } from '@/lib/errors';
 import { useFirstRun } from '@/lib/first-run-state';
 import { TEST_SIGN_IN } from '@/lib/test-sign-in';
-import { GUTTER, color, space, text } from '@/theme/tokens';
+import { GUTTER, MIN_TAP, color, space, text } from '@/theme/tokens';
 
 /**
  * Screen 1. S1-1: the only screen a signed-out person can see.
@@ -62,12 +62,12 @@ export default function SignIn() {
 
   // Test builds only (docs/local-sign-in.md): the seeded local user, then the
   // same way on as Apple's, with the same one message on failure.
-  const onTestPress = useCallback(async () => {
+  const onTestPress = useCallback(async (email?: string) => {
     setBusy(true);
     setError(null);
 
     try {
-      await backend.signInAsTestUser();
+      await backend.signInAsTestUser(email);
       await refresh();
       router.replace('/');
     } catch {
@@ -136,6 +136,23 @@ export default function SignIn() {
             />
           ) : null}
 
+          {TEST_SIGN_IN ? (
+            <View style={styles.testPeople}>
+              {TEST_SIGN_IN.people.map(person => (
+                <Pressable
+                  key={person.testID}
+                  testID={person.testID}
+                  accessibilityRole="button"
+                  accessibilityLabel={person.label}
+                  disabled={busy}
+                  style={styles.testPerson}
+                  onPress={() => void onTestPress(person.email)}>
+                  <Text style={styles.testPersonLabel}>{person.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+
           <View style={{ height: insets.bottom + space.x3 }} />
         </View>
       </View>
@@ -170,6 +187,18 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.8,
     lineHeight: 46,
+  },
+  testPeople: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  testPerson: {
+    minHeight: MIN_TAP,
+    justifyContent: 'center',
+  },
+  testPersonLabel: {
+    color: color.label2,
+    fontSize: text.subhead,
   },
   strap: {
     // White at 80%, which the frame uses over the photo.
