@@ -2,9 +2,7 @@
  * Creating a crew and replacing its invite: the calls the crew and invite
  * screens make.
  *
- * Contract only, as `game-setup.ts` is. Split from it so the crew/invite
- * slice and the game-screens slice never edit the same file. The shapes both
- * read live in `game-setup.ts`.
+ * The shapes both modules read live in `game-setup.ts`.
  */
 import { supabase } from './backend';
 import type { ProfileAnswers } from './model';

@@ -32,9 +32,6 @@ the owner of the screen mounts it.
 | `src/lib/crew-setup.ts` | yes | — | crew/invite screens | `createCrew`, `replaceCrewInvite`. |
 | `src/lib/test-ids.ts` | yes | — | **nobody edits it** | The ids below. Both screen slices and the Maestro slice import it. A change to it is a change to the contract. |
 
-`no-crew.tsx` and `name-crew.tsx` exist as stubs on this branch, rendering
-only their title.
-
 ## testIDs
 
 Every control a Maestro flow presses, from `src/lib/test-ids.ts`. Flows tap

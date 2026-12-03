@@ -1,14 +1,10 @@
 /**
  * Game setup: the shapes and the calls the game screens make.
  *
- * The calls below go to `supabase/migrations/20261203120000_game_setup.sql`,
- * whose bodies the database slice fills in behind the same signatures.
- * The rules are in ~/scratch/game-setup/SPEC.md, sections 4 and 6.
- *
- * Why a module of its own and not `backend.ts`: four slices build this
- * feature at the same time, and `backend.ts` is one file they would all have
- * to edit. The crew and invite calls are in `crew-setup.ts` for the same
- * reason. SPEC 7.5 still holds: no screen imports `supabase` or names a
+ * The functions behind them are in
+ * `supabase/migrations/20261203130000_game_setup_rules.sql`, and the rules in
+ * docs/data-model.md, "Game setup". The crew and invite calls are in
+ * `crew-setup.ts`. SPEC 7.5 still holds: no screen imports `supabase` or names a
  * table, it calls one of these.
  *
  * Refusals are a discriminated union rather than a status string, so a

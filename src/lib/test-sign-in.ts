@@ -15,6 +15,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 /** True only in a build made with EXPO_PUBLIC_TEST_SIGN_IN=1. */
 export const TEST_SIGN_IN_ENABLED: boolean = process.env.EXPO_PUBLIC_TEST_SIGN_IN === '1';
 
+/** One more person the seed makes. A Maestro flow picks them by testID. */
+export type TestPerson = { label: string; testID: string; email: string };
+
 export type TestSignIn = {
   /** The seeded user. Must match supabase/scripts/seed-test-user.sh. */
   email: string;
@@ -22,6 +25,8 @@ export type TestSignIn = {
   /** The button on screen 1. */
   label: string;
   testID: string;
+  /** The other seeded people, one small button each, under the button above. */
+  people: TestPerson[];
   /** Exists only here; the production-bundle check fails if it finds it. */
   sentinel: string;
 };
@@ -34,6 +39,11 @@ export const TEST_SIGN_IN: TestSignIn | null =
         password: 'local-sign-in-test-password',
         label: 'Sign in as test user',
         testID: 'test-sign-in-button',
+        people: ['setup-new-crew', 'setup-no-game', 'setup-game-set'].map(key => ({
+          label: key,
+          testID: `test-sign-in-${key}`,
+          email: `${key}@local-sign-in.test`,
+        })),
         sentinel: 'TEST_SIGN_IN_SENTINEL_7f3c9a1e',
       }
     : null;
@@ -46,7 +56,10 @@ type PasswordAuth = Pick<SupabaseClient['auth'], 'signInWithPassword'>;
  * returns on failure. It holds no test string itself: the credentials come in
  * as `TEST_SIGN_IN`, which is null without the flag.
  */
-export async function signInWithTestUser(auth: PasswordAuth, user: TestSignIn): Promise<void> {
+export async function signInWithTestUser(
+  auth: PasswordAuth,
+  user: Pick<TestSignIn, 'email' | 'password'>,
+): Promise<void> {
   const { error } = await auth.signInWithPassword({ email: user.email, password: user.password });
 
   if (error) throw error;

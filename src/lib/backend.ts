@@ -194,17 +194,17 @@ export async function signInWithApple(): Promise<{ cancelled: boolean }> {
 }
 
 /**
- * Test-only sign-in: the seeded local user, by email and password. Contract:
+ * Test-only sign-in: a seeded local user, by email and password. Contract:
  * docs/local-sign-in.md. The body stays behind
  * `process.env.EXPO_PUBLIC_TEST_SIGN_IN === '1'` (and reads TEST_SIGN_IN from
  * src/lib/test-sign-in.ts), so it is dead code in a production build.
  */
-export async function signInAsTestUser(): Promise<void> {
+export async function signInAsTestUser(email?: string): Promise<void> {
   if (process.env.EXPO_PUBLIC_TEST_SIGN_IN !== '1' || !TEST_SIGN_IN) {
     throw new Error('Test sign-in is off in this build');
   }
 
-  await signInWithTestUser(supabase.auth, TEST_SIGN_IN);
+  await signInWithTestUser(supabase.auth, { ...TEST_SIGN_IN, email: email ?? TEST_SIGN_IN.email });
 
   // As signInWithApple does, so the test user's days fall where the device's do.
   await updateOwnRow({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
