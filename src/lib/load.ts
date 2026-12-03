@@ -21,6 +21,11 @@ export type Loaded<T> = {
   loading: boolean;
   refreshing: boolean;
   refresh: () => void;
+  /**
+   * The same load with no spinner, for a reload the person did not ask for:
+   * coming back to a screen that is still mounted underneath another one.
+   */
+  reload: () => void;
 };
 
 /**
@@ -43,6 +48,8 @@ export function useLoad<T>(
     setRefreshing(true);
     setAttempt(count => count + 1);
   }, []);
+
+  const reload = useCallback(() => setAttempt(count => count + 1), []);
 
   useEffect(() => {
     if (!load) return;
@@ -82,5 +89,5 @@ export function useLoad<T>(
     return () => subscription.remove();
   }, [refreshOnForeground]);
 
-  return { ...state, refreshing, refresh };
+  return { ...state, refreshing, refresh, reload };
 }

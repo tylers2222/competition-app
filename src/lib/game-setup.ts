@@ -1,8 +1,8 @@
 /**
  * Game setup: the shapes and the calls the game screens make.
  *
- * Contract only. Every function below throws until the slice that owns it
- * fills in the body against `supabase/migrations/20261203120000_game_setup.sql`.
+ * The calls below go to `supabase/migrations/20261203120000_game_setup.sql`,
+ * whose bodies the database slice fills in behind the same signatures.
  * The rules are in ~/scratch/game-setup/SPEC.md, sections 4 and 6.
  *
  * Why a module of its own and not `backend.ts`: four slices build this
@@ -16,6 +16,7 @@
  * a refusal the copy does not answer yet is a typecheck failure rather than
  * a blank alert.
  */
+import { supabase } from './backend';
 
 // ------------------------------------------------------------------- shapes
 
@@ -108,24 +109,110 @@ export type SetRepeatsResult =
 // -------------------------------------------------------------------- calls
 
 /** `public.setup_view`. Never raises for a stale crew id; `crew` is null. */
-export async function setupView(_crewId: string): Promise<SetupView> {
-  throw new Error('not implemented: setupView');
+export async function setupView(crewId: string): Promise<SetupView> {
+  const { data, error } = await supabase.rpc('setup_view', { p_crew_id: crewId });
+
+  if (error) throw error;
+
+  if (!data) throw new Error('setup_view returned nothing');
+
+  return data;
 }
 
 /** `public.set_up_game`. One tap on "Set the game" (frame screen 1). */
-export async function setUpGame(_input: GameSetupInput): Promise<SetUpGameResult> {
-  throw new Error('not implemented: setUpGame');
+export async function setUpGame(input: GameSetupInput): Promise<SetUpGameResult> {
+  const { data, error } = await supabase.rpc('set_up_game', {
+    p_crew_id: input.crewId,
+    p_first_day: input.firstDay,
+    p_last_day: input.lastDay,
+    p_buy_in_cents: input.buyInCents,
+    p_currency: input.currency,
+    p_repeats: input.repeats,
+    p_time_zone: input.timeZone,
+  });
+
+  if (error) throw error;
+
+  const row = data?.[0];
+
+  if (!row) throw new Error('set_up_game returned nothing');
+
+  return setUpGameResult(row.status, row.game_id);
+}
+
+/**
+ * The status text, which is `text` in the database and so `string` here,
+ * read as the union the screen branches on. A name this app does not know
+ * raises rather than widening to a refusal the copy answers, because the one
+ * thing it must never do is read as "ok" (SPEC 6, last row).
+ */
+function setUpGameResult(status: string, gameId: string | null): SetUpGameResult {
+  switch (status) {
+    case 'ok':
+      if (!gameId) throw new Error('set_up_game: ok with no game id');
+
+      return { status: 'ok', gameId };
+    case 'game_exists':
+      if (!gameId) throw new Error('set_up_game: game_exists with no game id');
+
+      return { status: 'game_exists', gameId };
+    case 'not_member':
+      return { status: 'not_member' };
+    case 'start_passed':
+      return { status: 'start_passed' };
+    case 'invalid_dates':
+      return { status: 'invalid_dates' };
+    case 'invalid_buy_in':
+      return { status: 'invalid_buy_in' };
+    case 'unknown_time_zone':
+      return { status: 'unknown_time_zone' };
+    default:
+      throw new Error(`set_up_game: unknown status ${status}`);
+  }
 }
 
 /** `public.cancel_game`. "Cancel this game" on the crew screen (G-8). */
-export async function cancelGame(_gameId: string): Promise<CancelGameResult> {
-  throw new Error('not implemented: cancelGame');
+export async function cancelGame(gameId: string): Promise<CancelGameResult> {
+  const { data, error } = await supabase.rpc('cancel_game', { p_game_id: gameId });
+
+  if (error) throw error;
+
+  switch (data) {
+    case 'ok':
+      return { status: 'ok' };
+    case 'not_found':
+      return { status: 'not_found' };
+    case 'not_allowed':
+      return { status: 'not_allowed' };
+    case 'already_started':
+      return { status: 'already_started' };
+    default:
+      throw new Error(`cancel_game: unknown status ${data}`);
+  }
 }
 
 /** `public.set_game_repeats`. The "Go again" switch (G-6). */
 export async function setGameRepeats(
-  _gameId: string,
-  _repeats: boolean,
+  gameId: string,
+  repeats: boolean,
 ): Promise<SetRepeatsResult> {
-  throw new Error('not implemented: setGameRepeats');
+  const { data, error } = await supabase.rpc('set_game_repeats', {
+    p_game_id: gameId,
+    p_repeats: repeats,
+  });
+
+  if (error) throw error;
+
+  switch (data) {
+    case 'ok':
+      return { status: 'ok' };
+    case 'not_found':
+      return { status: 'not_found' };
+    case 'not_allowed':
+      return { status: 'not_allowed' };
+    case 'game_over':
+      return { status: 'game_over' };
+    default:
+      throw new Error(`set_game_repeats: unknown status ${data}`);
+  }
 }
