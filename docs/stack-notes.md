@@ -13,6 +13,15 @@ Verified facts about the libraries and tools in this app. One heading per librar
 - `npx expo export --platform ios` bundles the JavaScript and the assets with no native toolchain, so it runs on `ubuntu-latest` and takes about a minute. It writes `dist/`. `EXPO_PUBLIC_*` values are inlined into the bundle but no module is executed, so placeholders are enough to bundle. Source: the Bundle job of competition-app PR #6 (run 46212864562), and https://docs.expo.dev/more/expo-cli.md. Checked 29 Nov 2026.
 - `app.json` has no `ios.bundleIdentifier` yet. The Maestro workflow sets `dev.competition.app.ci` on the runner only, until Tyler picks the real one.
 
+## expo-clipboard (58.0.4, with SDK 58)
+
+- `Clipboard.setStringAsync(text, options?)` returns `Promise<boolean>`, not void: "On web, this returns a promise that fulfills to a boolean value indicating whether or not the string was saved to the user's clipboard. On iOS and Android, the promise always resolves to `true`." So on a phone the boolean says nothing and the "Copied" state hangs off the call not throwing. Read back with `getStringAsync(options?)`. There is no `isAvailableAsync`; the only availability flag is `isPasteButtonAvailable`, which is about `ClipboardPasteButton` (iOS 16+) alone. Source: https://docs.expo.dev/versions/v58.0.0/sdk/clipboard/ and `node_modules/expo-clipboard/build/Clipboard.d.ts` of 58.0.4, which agree. Checked 3 Dec 2026.
+- It is a native module, so a development or TestFlight build made before it was added needs a rebuild. React Native's own `Clipboard` is deprecated. Same page, 3 Dec 2026.
+
+## React Native Share (0.88.1)
+
+- `Share.share(content, options?)` resolves, it does not reject, when the person closes the sheet: the result is `{ action: 'dismissedAction' }` on iOS, and on Android it always resolves with `sharedAction`. So a dismissed share sheet is not an error and `src/components/CrewInvite.tsx` reports nothing for it; only a thrown error is a failure. `ShareContent` needs at least one of `url` and `message`. Source: `react-native@0.88.1` `types_generated/Libraries/Share/Share.d.ts`, read in this repo. Checked 3 Dec 2026.
+
 ## react-native-nitro-modules
 
 - 0.37.2 builds for the iOS Simulator on React Native 0.88.1 on a `macos-26` runner: `pod install` sets up ReactNativeCore from the prebuilt 0.88.1 artifacts, and `xcodebuild` compiles `RawPropsCompat.cpp`, copies the generated compatibility header and packages `libNitroModules.a` with no error, as do `@kingstinct/react-native-healthkit`'s generated `Hybrid*Spec.cpp` files. So margelo/nitro #2052 did not reproduce there. Measured in the Maestro job of competition-app PR #6 (run 46212864566, 01:49 to 02:14), whose build was cancelled 20 minutes later while compiling the expo pods, so this covers the nitro pod and not yet the whole app. Checked 29 Nov 2026.

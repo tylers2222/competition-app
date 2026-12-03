@@ -11,7 +11,7 @@ import * as backend from '@/lib/backend';
 import { MESSAGES, failureKind, saveFailureMessage } from '@/lib/errors';
 import { useFirstRun } from '@/lib/first-run-state';
 import { requestHealthAccess } from '@/lib/health';
-import { crewHref } from '@/lib/model';
+import { crewWelcomeHref } from '@/lib/model';
 import { color, radius, space, text } from '@/theme/tokens';
 
 /**
@@ -25,6 +25,22 @@ const ROWS: { label: string; counts: string; icon: SFSymbol; tint: string }[] = 
   { label: 'Workout', counts: 'Gym and runs', icon: 'dumbbell.fill', tint: color.workout },
   { label: 'Food', counts: 'From your food app', icon: 'fork.knife', tint: color.food },
 ];
+
+/**
+ * Whether anyone else is in this crew yet. A person who created the crew is
+ * its only member, so screen 8 would greet them with an empty card.
+ *
+ * A failed read answers "yes": the Health step is finished either way, and
+ * screen 8 already degrades to initials or nothing when the faces do not
+ * load (X-8). Turning a finished step into an error would be worse.
+ */
+async function hasCrewMates(crewId: string): Promise<boolean> {
+  try {
+    return (await backend.crewFaces(crewId)).length > 1;
+  } catch {
+    return true;
+  }
+}
 
 /**
  * Screen 7. S7-7: no back button and no swipe back.
@@ -60,7 +76,10 @@ export default function Health() {
       // Screen 8 is the last step of first-run, not a launch destination:
       // H-2 opens Home on every launch after this one, so this screen names
       // where it goes instead of asking the launch table.
-      router.replace(crewId ? crewHref(crewId) : '/');
+      //
+      // Someone who just created a crew is alone in it, and screen 8 is
+      // about the people who are already there, so they go to Home instead.
+      router.replace(crewId && (await hasCrewMates(crewId)) ? crewWelcomeHref(crewId) : '/');
     } catch (caught) {
       setError(saveFailureMessage(failureKind(caught)));
     } finally {

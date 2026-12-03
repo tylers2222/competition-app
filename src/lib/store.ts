@@ -13,7 +13,7 @@
 import { SQLiteStorage } from 'expo-sqlite/kv-store';
 
 import { QUESTION_STEPS } from './model';
-import type { DraftAnswers, PendingJoin, QuestionStep, WeightUnit } from './model';
+import type { DraftAnswers, PendingChoice, QuestionStep, WeightUnit } from './model';
 
 const onboarding = new SQLiteStorage('first-run.db');
 
@@ -23,7 +23,12 @@ export const sessionStorage = new SQLiteStorage('auth.db');
 const KEY = {
   answers: 'answers',
   unit: 'weight-unit',
-  pendingJoin: 'pending-join',
+  /**
+   * Join and create share one slot, so the last choice wins. The key still
+   * reads "join" because an older build wrote joins under it, and those
+   * values are still decoded (as `kind: 'join'`).
+   */
+  pendingChoice: 'pending-join',
   /** A code from a link tapped before sign-in, kept until sign-in finishes (S2-3). */
   pendingInviteCode: 'pending-invite-code',
 } as const;
@@ -49,7 +54,7 @@ function readJson<T>(key: string, decode: (value: Json) => T | null): T | null {
   }
 }
 
-function writeJson(key: string, value: DraftAnswers | PendingJoin): void {
+function writeJson(key: string, value: DraftAnswers | PendingChoice): void {
   try {
     onboarding.setItemSync(key, JSON.stringify(value));
   } catch {
@@ -99,16 +104,28 @@ function decodeAnswers(value: Json): DraftAnswers | null {
   return answers;
 }
 
-function decodePendingJoin(value: Json): PendingJoin | null {
+/**
+ * A value with no `kind` was written by a build that only knew about
+ * joining, so it is read as a join. Anything whose fields do not fit is
+ * dropped, which the launch table then treats as "no choice made".
+ */
+function decodePendingChoice(value: Json): PendingChoice | null {
   if (!isJsonObject(value)) return null;
 
-  const { openingId, crewId, crewName, inviterFirstName, step } = value;
+  const { kind, openingId, crewId, crewName, inviterFirstName, name, step } = value;
 
   const knownStep = QUESTION_STEPS.find(candidate => candidate === step);
 
-  if (!isText(openingId) || !isText(crewId) || !isText(crewName) || !knownStep) return null;
+  if (!knownStep) return null;
+
+  if (kind === 'create') {
+    return isText(name) ? { kind: 'create', name, step: knownStep } : null;
+  }
+
+  if (!isText(openingId) || !isText(crewId) || !isText(crewName)) return null;
 
   return {
+    kind: 'join',
     openingId,
     crewId,
     crewName,
@@ -161,31 +178,32 @@ export function writeUnit(unit: WeightUnit): void {
   }
 }
 
-export function readPendingJoin(): PendingJoin | null {
-  return readJson(KEY.pendingJoin, decodePendingJoin);
+export function readPendingChoice(): PendingChoice | null {
+  return readJson(KEY.pendingChoice, decodePendingChoice);
 }
 
 /**
- * S2-4: going back and joining a different crew keeps the answers, and the
- * last crew chosen is the one joined. So this overwrites rather than adds.
+ * S2-4: going back and choosing a different crew keeps the answers, and the
+ * last choice is the one that happens. So this overwrites rather than adds,
+ * which is also what lets Start a crew replace a half-made join.
  */
-export function writePendingJoin(pending: PendingJoin): void {
-  writeJson(KEY.pendingJoin, pending);
+export function writePendingChoice(pending: PendingChoice): void {
+  writeJson(KEY.pendingChoice, pending);
 }
 
-export function clearPendingJoin(): void {
-  remove(KEY.pendingJoin);
+export function clearPendingChoice(): void {
+  remove(KEY.pendingChoice);
 }
 
 /**
  * X-5: the launch table reopens "the question they left", so each question
- * records itself as it is reached. It only means anything while a Join is
+ * records itself as it is reached. It only means anything while a choice is
  * pending, which is the only time the launch table asks.
  */
 export function rememberStep(step: QuestionStep): void {
-  const pending = readPendingJoin();
+  const pending = readPendingChoice();
 
-  if (pending) writePendingJoin({ ...pending, step });
+  if (pending) writePendingChoice({ ...pending, step });
 }
 
 export function readPendingInviteCode(): string | null {

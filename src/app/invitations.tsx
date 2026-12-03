@@ -10,7 +10,7 @@ import type { Face, InvitationCard } from '@/lib/backend';
 import { crewFullMessage, deadInviteMessage, failureKind, saveFailureMessage } from '@/lib/errors';
 import { friendCount, gameLine } from '@/lib/display';
 import { useFirstRun } from '@/lib/first-run-state';
-import { clearPendingJoin, readPendingJoin, writePendingJoin } from '@/lib/store';
+import { clearPendingChoice, readPendingChoice, writePendingChoice } from '@/lib/store';
 import { CARD_PADDING, CARD_RADIUS, color, space, text } from '@/theme/tokens';
 
 /** S2-1: the card shows up to 4 faces. */
@@ -83,7 +83,8 @@ export default function Invitations() {
           // the choice, and the answers are saved with the membership on
           // screen 6. Writing it here is also what makes S2-4's "the last
           // crew chosen is the one joined" true, because it overwrites.
-          writePendingJoin({
+          writePendingChoice({
+            kind: 'join',
             openingId: card.openingId,
             crewId: card.crewId,
             crewName: card.crewName ?? '',
@@ -133,12 +134,18 @@ export default function Invitations() {
 
         // Join was tapped on this card before: the choice goes with it, or
         // the launch table would reopen the questions for the crew they
-        // just declined, on this launch and every later one.
-        if (readPendingJoin()?.openingId === card.openingId) clearPendingJoin();
+        // just declined, on this launch and every later one. A pending
+        // create is about no card, so it stays.
+        const pending = readPendingChoice();
+
+        if (pending?.kind === 'join' && pending.openingId === card.openingId) {
+          clearPendingChoice();
+        }
+
         await refresh();
 
-        // S2-6: when no cards are left, screen 2b shows. The launch table
-        // already says that, so this goes back through it.
+        // S2-6: when no cards are left, the "No crew yet" screen shows. The
+        // launch table already says that, so this goes back through it.
         if (invitations.length <= 1) router.replace('/');
       } catch (caught) {
         Alert.alert(saveFailureMessage(failureKind(caught)));
