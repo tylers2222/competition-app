@@ -51,7 +51,7 @@ picks its person by the button's id, after `subflows/launch-fresh.yaml`:
 |---|---|---|
 | `test-sign-in-button` | Screen 2 | One invitation, to Local Test Crew. Used by `onboarding-happy-path.yaml` only. |
 | `test-sign-in-no-name` | Screen N | No name, and one invitation, to No Name Crew. |
-| `test-sign-in-home` | Home | Priya, 3rd of 4 in Home Crew's running game (Tyler, Jonas, Priya, Dan). Six days of scores. Today has sleep and steps, and no Rest. Nothing waits. |
+| `test-sign-in-home` | Home | Priya, 3rd of 4 in Home Crew's running game (Tyler, Jonas, Priya, Dan). Six days of scores, under target on everything but sleep, which is on target for the last two whole days and today: a streak of three nights at ×1.25, so today's sleep is 8 base points and +10 in all. Today has sleep and steps, and no Rest. Nothing waits. |
 | `test-sign-in-challenges` | Home | Priya in Challenge Crew's running game with Tyler, Jonas and Dan. Waiting: a vote on challenging Jonas's sleep; proof to send for Priya's walk; the last vote on Tyler's sleep (two strikes are in); the unopened result of Jonas's walk (kept); Dan's request to see Priya's sleep; Jonas's sleep, shown to them; Dan's walk, declined. Those scores are from three days ago. Every other score with points can be challenged. |
 | `test-sign-in-ended` | Home, then the result opens itself | Priya in Ended Crew, with two ended games and a $20 pot. Jonas won the last one and Priya owes Jonas. Priya won the one before, and Jonas has marked that debt paid. |
 | `test-sign-in-pot` | Home, then the pot choice opens itself | Priya in Pot Crew with Jonas. The game starts tomorrow, with a $20 buy-in Priya has not chosen on. |
