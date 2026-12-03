@@ -11,12 +11,13 @@ import {
 import { SymbolView } from 'expo-symbols';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 
+import { TextButton } from '@/components/Buttons';
 import { Card, Footnote } from '@/components/Card';
 import { BackHeader, Title } from '@/components/Header';
 import { Screen } from '@/components/Screen';
 import * as backend from '@/lib/backend';
 import { saveFailureMessage } from '@/lib/errors';
-import type { GetReadyStep } from '@/lib/get-ready';
+import type { GetReadyState, GetReadyStep } from '@/lib/get-ready';
 import { useGetReady } from '@/lib/get-ready';
 import { useHealthHistory } from '@/lib/health-history';
 import type { HealthHistoryState } from '@/lib/health-history';
@@ -71,11 +72,14 @@ export default function GetReady() {
   // comes back from the screen that changes them (`useGetReady`). A pull
   // reaches the two reads this screen owns.
   const retryHealth = health.refresh;
+  const retryProfile = state.status === 'failed' ? state.retry : null;
+  const unreachable = state.status === 'failed' || (failure !== null && !board);
 
   const onRefresh = useCallback(() => {
     refresh();
     retryHealth();
-  }, [refresh, retryHealth]);
+    retryProfile?.();
+  }, [refresh, retryHealth, retryProfile]);
 
   return (
     <Screen>
@@ -84,7 +88,7 @@ export default function GetReady() {
 
       <Title
         title="Get ready"
-        subtitle={steps ? getReadySubtitle(steps, game?.first_day ?? null) : GET_READY_CHECKING}
+        subtitle={subtitleFor(state, health.state, game?.first_day ?? null)}
       />
 
       <ScrollView
@@ -109,14 +113,34 @@ export default function GetReady() {
             </Card>
             <Footnote>{GET_READY_NOTE}</Footnote>
           </View>
-        ) : (
-          <ActivityIndicator color={color.label2} style={styles.waiting} />
-        )}
+        ) : null}
 
-        {failure && !board ? <Footnote>{saveFailureMessage(failure)}</Footnote> : null}
+        {state.status === 'checking' && !unreachable ? (
+          <ActivityIndicator color={color.label2} style={styles.waiting} />
+        ) : null}
+
+        {unreachable ? (
+          <View style={styles.list}>
+            <Footnote>{saveFailureMessage(failure ?? 'other')}</Footnote>
+            <TextButton label="Try again" onPress={onRefresh} />
+          </View>
+        ) : null}
       </ScrollView>
     </Screen>
   );
+}
+
+/** A count made without the Health read would call unread rows missing. */
+function subtitleFor(
+  state: GetReadyState,
+  health: HealthHistoryState,
+  firstDay: string | null,
+): string {
+  if (state.status === 'failed') return '';
+
+  if (state.status === 'checking') return GET_READY_CHECKING;
+
+  return health.status === 'failed' ? `${HEALTH_FAILED}.` : getReadySubtitle(state.steps, firstDay);
 }
 
 function StepRow({
@@ -143,21 +167,18 @@ function StepRow({
 
   return (
     <View style={styles.row}>
-      <View accessible accessibilityLabel={`${stepTitle(step)}. ${detail}`} style={styles.labels}>
+      <SymbolView
+        name={done && !failed ? 'checkmark.circle.fill' : 'circle'}
+        size={24}
+        tintColor={done && !failed ? color.tint : color.separator}
+        fallback={<Text style={styles.tickFallback}>{done && !failed ? '✓' : '○'}</Text>}
+      />
+      <View accessible accessibilityLabel={`${stepTitle(step)}. ${detail}${done && !failed ? '. Done' : ''}`} style={styles.labels}>
         <Text style={styles.title}>{stepTitle(step)}</Text>
-        <Text style={styles.detail}>{detail}</Text>
+        <Text style={[styles.detail, !done && isHealthRow(step) && styles.detailAlert]}>{detail}</Text>
       </View>
 
-      {done && !failed ? (
-        <SymbolView
-          accessibilityLabel="Done"
-          name="checkmark"
-          size={17}
-          weight="semibold"
-          tintColor={color.tint}
-          fallback={<Text style={styles.tickFallback}>✓</Text>}
-        />
-      ) : (
+      {done && !failed ? null : (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${action} ${stepTitle(step)}`}
@@ -223,6 +244,9 @@ const styles = StyleSheet.create({
   detail: {
     color: color.label2,
     fontSize: text.subhead,
+  },
+  detailAlert: {
+    color: color.alert,
   },
   actionTap: {
     minHeight: MIN_TAP,

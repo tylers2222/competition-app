@@ -27,6 +27,7 @@ import {
   homeTitle,
   itemDetail,
   itemName,
+  itemValue,
   recordLine,
   stepDetail,
   stepTitle,
@@ -67,7 +68,7 @@ function item(key: HealthItem): ServerItem {
     max_points: 8,
     miss_penalty: 2,
     absent_means: 'no_data',
-    final_when: 'on_data',
+    final_when: key === 'walk' || key === 'eat' ? 'day_end' : 'on_data',
     loggable: false,
     day_word: key === 'sleep' ? 'nights' : 'days',
     shows_time: key === 'gym' || key === 'run',
@@ -218,10 +219,10 @@ describe("an item's week", () => {
         expect(read.latest).toBeNull();
         expect(read.withData).toBe(0);
         // X-15: the line says there is nothing, and holds no digit at all.
-        expect(itemDetail('sleep', read, { target: 480, target_max: null })).toBe(
+        expect(itemDetail('sleep', read, { target: 480, target_max: null }, THU)).toBe(
           'Nothing in Health yet',
         );
-        expect(itemDetail('sleep', read, null)).not.toMatch(/\d/);
+        expect(itemDetail('sleep', read, null, THU)).not.toMatch(/\d/);
       }),
     );
   });
@@ -231,7 +232,7 @@ describe("an item's week", () => {
     // 7 h 53 rounds up onto an 8 h target; 7 h 52 is a step below it.
     const read = itemWeek(target, 'sleep', week(MON, [{ sleep: 473 }, { sleep: 472 }]), MON);
 
-    expect(marksOf(read)).toEqual(['hit', 'soon']);
+    expect(marksOf(read)).toEqual(['hit', 'miss']);
     expect(marksOf(itemWeek(target, 'sleep', week(MON, [{ sleep: 472 }, {}]), MON))).toEqual([
       'miss',
       'none',
@@ -239,12 +240,14 @@ describe("an item's week", () => {
   });
 
   it('leaves today unsettled unless a floor target is already met', () => {
-    const floorTarget = config({ sleep: floor(480) });
+    const floorTarget = config({ sleep: floor(480), walk: floor(9000) });
     const bandTarget = config({ eat: band(2200, 2600) });
     const today = (values: Partial<Record<HealthItem, number>>) => week(THU, [values]);
 
-    expect(marksOf(itemWeek(floorTarget, 'sleep', today({ sleep: 500 }), THU))).toEqual(['hit']);
-    expect(marksOf(itemWeek(floorTarget, 'sleep', today({ sleep: 300 }), THU))).toEqual(['soon']);
+    expect(marksOf(itemWeek(floorTarget, 'walk', today({ walk: 9100 }), THU))).toEqual(['hit']);
+    expect(marksOf(itemWeek(floorTarget, 'walk', today({ walk: 3000 }), THU))).toEqual(['soon']);
+    // Last night is over, so a short one is a miss already.
+    expect(marksOf(itemWeek(floorTarget, 'sleep', today({ sleep: 300 }), THU))).toEqual(['miss']);
     // A band is never settled early: the next meal can still leave it.
     expect(marksOf(itemWeek(bandTarget, 'eat', today({ eat: 2400 }), THU))).toEqual(['soon']);
     expect(marksOf(itemWeek(bandTarget, 'eat', today({ eat: 9000 }), THU))).toEqual(['soon']);
@@ -266,26 +269,31 @@ describe("an item's week", () => {
     expect(read.withData).toBe(2);
     expect(read.days).toBe(3);
     expect(read.latest).toEqual({ local_date: THU, value: 440 });
-    expect(itemDetail('sleep', read, { target: 480, target_max: null })).toBe('7 h 20 of 8 h');
+    expect(itemDetail('sleep', read, { target: 480, target_max: null }, THU)).toBe('7 h 20 of 8 h');
+    expect(itemDetail('sleep', read, { target: 480, target_max: null }, MON)).toBe(
+      '7 h 20 of 8 h, Thu',
+    );
     // No target: the average of the days with data, as a plain number (N-5).
-    expect(itemDetail('sleep', read, null)).toBe('Average 7 h');
+    expect(itemDetail('sleep', read, null, THU)).toBe('Average of 2 nights');
+    expect(itemValue('sleep', read)).toBe('7 h');
   });
 
   it('counts the days Gym and Run happened on instead of averaging them', () => {
     const read = itemWeek(config(), 'gym', week(THU, [{ gym: 40 }, {}, { gym: 50 }]), THU);
 
-    expect(itemDetail('gym', read, null)).toBe('2 of 3 days');
+    expect(itemDetail('gym', read, null, THU)).toBe('Last 3 days');
+    expect(itemValue('gym', read)).toBe('2 days');
   });
 
   it('says a food app is sending nothing, and no other item blames one', () => {
     const empty = itemWeek(config(), 'eat', week(THU, [{}, {}]), THU);
 
-    expect(itemDetail('eat', empty, null)).toBe('No food app is sending data');
+    expect(itemDetail('eat', empty, null, THU)).toBe('No food app is sending data');
 
     for (const key of HEALTH_ITEMS.filter(one => one !== 'eat')) {
       const read = itemWeek(config(), key, week(THU, [{}, {}]), THU);
 
-      expect(itemDetail(key, read, null)).toBe('Nothing in Health yet');
+      expect(itemDetail(key, read, null, THU)).toBe('Nothing in Health yet');
     }
   });
 
@@ -330,7 +338,7 @@ describe('the record row', () => {
           expect(line).toBe(
             `${wins} ${wins === 1 ? 'win' : 'wins'} in ${outcomes.length} ${
               outcomes.length === 1 ? 'game' : 'games'
-            } you played`,
+            }`,
           );
         },
       ),

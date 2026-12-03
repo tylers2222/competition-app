@@ -10,10 +10,26 @@ import { getReadySteps } from './get-ready-checks';
 import { useLoad } from './load';
 import type { GetReadyState } from './get-ready-checks';
 import type { HealthHistoryState } from './health-history';
+import type { MyProfileView } from './scoring';
 
 // The contract names this file as the owner of the two types, so they stay
 // importable from here (docs/pre-game-contract.md).
 export type { GetReadyInput, GetReadyState, GetReadyStep } from './get-ready-checks';
+
+/**
+ * The pot, when this member has a choice to make or has made one. The profile
+ * carries it for anyone in the crew, but the server refuses the choice of a
+ * member who joined after the game was set, so their row would lead nowhere.
+ */
+async function potToChoose(crewId: string, view: MyProfileView): Promise<MyProfileView['pot']> {
+  if (view.game?.state !== 'upcoming' || !view.pot) return null;
+
+  if (view.pot.in_pot === null && !view.pot.window_open) return null;
+
+  const board = await backend.gameBoard(crewId);
+
+  return board.players.some(player => player.user_id === board.me) ? view.pot : null;
+}
 
 /**
  * `health` is the last 7 days. The profile read behind the pot, the goal and
@@ -25,10 +41,12 @@ export function useGetReady(crewId: string | null, health: HealthHistoryState): 
   const load = useCallback(async () => {
     if (!crewId) throw new Error('no crew');
 
-    return backend.myProfileView(crewId);
+    const view = await backend.myProfileView(crewId);
+
+    return { profile: view.profile, pot: await potToChoose(crewId, view) };
   }, [crewId]);
 
-  const { data, refresh } = useLoad(crewId ? load : null);
+  const { data, failure, refresh } = useLoad(crewId ? load : null);
   const mounted = useRef(false);
 
   useFocusEffect(
@@ -43,6 +61,8 @@ export function useGetReady(crewId: string | null, health: HealthHistoryState): 
       refresh();
     }, [refresh]),
   );
+
+  if (!data && failure) return { status: 'failed', retry: refresh };
 
   if (!data || health.status === 'loading') return { status: 'checking' };
 

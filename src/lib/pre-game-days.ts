@@ -11,6 +11,7 @@
  */
 import { hasTarget, isBandTarget, onTarget } from './on-target';
 import type { HealthDay, HealthItem } from './health-history';
+import { itemOf } from './scoring';
 import type { ScoringConfig } from './scoring';
 
 /**
@@ -119,10 +120,12 @@ function markOf(
 
   const hit = onTarget(config, item, value) === true;
 
-  // Today is still open. A floor target the day has already passed cannot be
-  // lost, so it fills; a band can still be left behind by the next meal, so
-  // it never settles before the day ends.
-  if (day.local_date >= today) return hit && !band ? 'hit' : 'soon';
+  // Today is still open for an item that is final at the day's end. A floor
+  // target already passed cannot be lost, so it fills; a band can still be
+  // left behind by the next meal. Last night's sleep is final with its data.
+  const open = day.local_date >= today && itemOf(config, item)?.final_when === 'day_end';
+
+  if (open) return hit && !band ? 'hit' : 'soon';
 
   return hit ? 'hit' : 'miss';
 }

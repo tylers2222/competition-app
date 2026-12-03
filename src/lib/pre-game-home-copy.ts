@@ -12,7 +12,7 @@
  * The first release does not coach, so no line here tells anyone what to do
  * about a number.
  */
-import { countText, dayWord, fullDay, valueOfTarget, valueText, weekdayLong } from './copy';
+import { countText, dayWord, fullDay, valueOfTarget, valueText, weekdayLong, weekdayShort } from './copy';
 import type { GetReadyStep } from './get-ready-checks';
 import type { HealthItem } from './health-history';
 import { WINDOW_DAYS } from './pre-game-days';
@@ -89,38 +89,49 @@ export function crewLine(members: number, crewName: string, hasGame: boolean): s
 // ------------------------------------------------------------- an item's row
 
 /**
- * Gym and Run happen on a day rather than build up over it, so a plain row
- * for them counts the days they happened on. An average of the days they
- * did would read as an average of every day.
- */
-const COUNTED: Record<HealthItem, boolean> = {
-  sleep: false,
-  walk: false,
-  gym: true,
-  run: true,
-  eat: false,
-};
-
-/**
  * The line under an item's name.
  *
- * With a target it is the latest day against that target, the form the rest
- * of the app uses. With none it is the plain average, or for the two counted
- * items the days they happened on (N-5). A read that found nothing says so
- * and never shows a 0 (N-2).
+ * With a target it is the latest day against that target, and names the day
+ * when that is not today. With none it says what the number on the right is
+ * (`itemValue`, N-5). A read that found nothing says so, never a 0 (N-2).
  */
-export function itemDetail(item: HealthItem, week: ItemWeek, target: Target | null): string {
+export function itemDetail(
+  item: HealthItem,
+  week: ItemWeek,
+  target: Target | null,
+  today: string,
+): string {
   if (week.latest === null || week.average === null) {
     return item === 'eat' ? 'No food app is sending data' : 'Nothing in Health yet';
   }
 
-  if (target) return valueOfTarget(item, week.latest.value, target);
+  if (target) {
+    const line = valueOfTarget(item, week.latest.value, target);
 
-  if (COUNTED[item]) {
-    return `${countText(week.withData)} of ${countText(week.days)} ${dayWord('days', week.days)}`;
+    return week.latest.local_date === today
+      ? line
+      : `${line}, ${weekdayShort(week.latest.local_date)}`;
   }
 
-  return `Average ${valueText(item, week.average)}`;
+  if (item === 'gym' || item === 'run') return `Last ${countText(week.days)} days`;
+
+  const unit = item === 'sleep' ? 'night' : 'day';
+
+  return week.withData === week.days
+    ? `Average ${unit}`
+    : `Average of ${countText(week.withData)} ${dayWord(`${unit}s`, week.withData)}`;
+}
+
+/**
+ * The plain number on the right of a row with no target. Gym and Run are not
+ * daily, so they show the days trained and the distance run, not an average.
+ */
+export function itemValue(item: HealthItem, week: ItemWeek): string | null {
+  if (week.average === null) return null;
+
+  if (item === 'gym') return `${countText(week.withData)} ${dayWord('days', week.withData)}`;
+
+  return valueText(item, item === 'run' ? week.average * week.withData : week.average);
 }
 
 /** The label over the item rows, and the words on its right. */
@@ -135,9 +146,8 @@ export const HEALTH_FAILED = 'Could not read Apple Health';
 // ------------------------------------------------------------ the two rows
 
 /**
- * "1 win in 4 games you played". `past_games` lists only the games the
- * caller played, so the line says so rather than counting a crew's wins the
- * member was not there for (C-2). With none, the first game's day.
+ * "1 win in 4 games", on the row named "Your record": the member's own wins
+ * in the games they played. With none, the first game's day.
  */
 export function recordLine(past: PastGames | null, firstDay: string | null): string | null {
   if (past === null) return null;
@@ -152,7 +162,7 @@ export function recordLine(past: PastGames | null, firstDay: string | null): str
 
   return `${countText(wins)} ${wins === 1 ? 'win' : 'wins'} in ${countText(games)} ${
     games === 1 ? 'game' : 'games'
-  } you played`;
+  }`;
 }
 
 // -------------------------------------------------------------- Get ready

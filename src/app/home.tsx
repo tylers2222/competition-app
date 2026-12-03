@@ -12,7 +12,7 @@ import { SymbolView } from 'expo-symbols';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { Avatar } from '@/components/Avatar';
-import { PrimaryButton } from '@/components/Buttons';
+import { PrimaryButton, SecondaryButton } from '@/components/Buttons';
 import { Card, Footnote, SectionLabel } from '@/components/Card';
 import { PersonRow } from '@/components/PersonRow';
 import { PreGameHome } from '@/components/PreGameHome';
@@ -36,9 +36,9 @@ import { pushHealth } from '@/lib/health-sync';
 import { useLoad } from '@/lib/load';
 import { useNow } from '@/lib/now';
 import { WINDOW_DAYS } from '@/lib/pre-game-days';
-import { getReadyButton, homeSubtitle, homeTitle } from '@/lib/pre-game-home-copy';
+import { getReadyButton, homeSubtitle, homeTitle, thingsLeft } from '@/lib/pre-game-home-copy';
 import type { BoardPlayer, Game, GameBoard, WaitingRow, WhatWaits } from '@/lib/scoring';
-import { MIN_TAP, color, space, text } from '@/theme/tokens';
+import { MIN_TAP, color, radius, space, text } from '@/theme/tokens';
 
 /**
  * A read Home can do without. A failed secondary read leaves its own rows
@@ -134,7 +134,14 @@ export default function Home() {
 
   return (
     <Screen
-      footer={<HomeButton crewId={key} game={board ? game : undefined} getReady={getReady} />}>
+      footer={
+        <HomeButton
+          crewId={key}
+          game={board ? game : undefined}
+          // With no Health answer there is nothing true to count.
+          getReady={health.state.status === 'failed' ? { status: 'checking' } : getReady}
+        />
+      }>
       <ScrollView
         contentContainerStyle={styles.body}
         showsVerticalScrollIndicator={false}
@@ -170,13 +177,15 @@ export default function Home() {
                 accessibilityRole="button"
                 accessibilityLabel="You"
                 hitSlop={8}
+                style={beforeTheStart && styles.you}
                 onPress={() => key && router.push(`/you?crewId=${encodeURIComponent(key)}`)}>
                 <Avatar
                   firstName={account?.firstName ?? null}
                   lastInitial={account?.lastName ?? null}
                   photoUrl={account?.photoPath ? data?.urls[account.photoPath] : null}
-                  size={40}
+                  size={beforeTheStart ? 32 : 40}
                 />
+                {beforeTheStart ? <Text style={styles.youText}>You</Text> : null}
               </Pressable>
             </View>
 
@@ -269,9 +278,13 @@ function HomeButton({
     );
   }
 
+  const steps = getReady.status === 'ready' ? getReady.steps : null;
+  // Yellow while something is left to do, grey once the list is done.
+  const Button = steps && thingsLeft(steps) === 0 ? SecondaryButton : PrimaryButton;
+
   return (
-    <PrimaryButton
-      label={getReadyButton(getReady.status === 'ready' ? getReady.steps : null)}
+    <Button
+      label={getReadyButton(steps)}
       onPress={() => crewId && router.push(`/get-ready?crewId=${encodeURIComponent(crewId)}`)}
     />
   );
@@ -448,6 +461,21 @@ const styles = StyleSheet.create({
     fontSize: text.large,
     fontWeight: '700',
     letterSpacing: -0.5,
+  },
+  you: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.x2,
+    minHeight: MIN_TAP,
+    paddingLeft: space.x2,
+    paddingRight: space.x4,
+    borderRadius: radius.capsule,
+    backgroundColor: color.cell,
+  },
+  youText: {
+    color: color.label,
+    fontSize: text.subhead,
+    fontWeight: '600',
   },
   subtitle: {
     color: color.label2,

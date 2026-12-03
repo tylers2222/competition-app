@@ -22,11 +22,14 @@ export type GetReadyStep =
 /** A step is done when `missing` is empty. A row that does not apply is left out. */
 export type GetReadyState =
   | { status: 'checking' }
+  /** The server did not answer, so there is no list to show. */
+  | { status: 'failed'; retry: () => void }
   | { status: 'ready'; steps: GetReadyStep[] };
 
 /**
  * What the two reads come to. `pot` is null when there is nothing to choose,
- * which is a game with no buy-in or no game at all (check 12), and that row
+ * which is no buy-in, no game (check 12), a game that has ended, or a game
+ * this member is not a player in, and that row
  * is then left out rather than shown as done.
  */
 export type GetReadyInput = {

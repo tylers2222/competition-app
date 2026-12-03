@@ -19,6 +19,7 @@ import {
   crewLine,
   itemDetail,
   itemName,
+  itemValue,
   recordLine,
 } from '@/lib/pre-game-home-copy';
 import { itemOf, targetOf } from '@/lib/scoring';
@@ -122,7 +123,7 @@ export function PreGameHome({
       <Card>
         <LinkRow
           title="Your record"
-          subtitle={record}
+          value={record}
           onPress={() => router.push(`/record?crewId=${encodeURIComponent(crewId)}`)}
         />
         <LinkRow
@@ -154,7 +155,7 @@ function ItemRowForItem({
   // One decision, read twice: a target the squares can be drawn from is a
   // target the line can be read against (N-5).
   const target = config && hasTarget(config, item) ? targetOf(config, item) : null;
-  const detail = reading ? '' : itemDetail(item, week, target);
+  const detail = reading ? '' : itemDetail(item, week, target, today);
   const alert = item === 'eat' && week.latest === null && !reading;
 
   const open = () =>
@@ -166,6 +167,7 @@ function ItemRowForItem({
       name={itemName(item, config ? itemOf(config, item)?.name ?? null : null)}
       detail={detail}
       marks={reading ? [] : week.marks}
+      value={reading || target ? null : itemValue(item, week)}
       alert={alert}
       onPress={open}
       // D-1: "Fix" for food opens the item, where the note says how to send
@@ -186,12 +188,13 @@ function Faces({ board, photoUrls }: { board: GameBoard; photoUrls: Record<strin
       importantForAccessibility="no-hide-descendants"
       style={styles.faces}>
       {ordered.map(player => (
-        <Avatar
-          key={player.user_id}
-          firstName={player.first_name}
-          photoUrl={player.photo_path ? photoUrls[player.photo_path] : null}
-          size={FACE}
-        />
+        <View key={player.user_id} style={styles.face}>
+          <Avatar
+            firstName={player.first_name}
+            photoUrl={player.photo_path ? photoUrls[player.photo_path] : null}
+            size={FACE}
+          />
+        </View>
       ))}
     </View>
   );
@@ -206,17 +209,20 @@ function LinkRow({
   leading,
   title,
   subtitle,
+  value,
   onPress,
 }: {
   leading?: ReactNode;
   title: string;
   subtitle?: string | null;
+  /** On the right, before the chevron. */
+  value?: string | null;
   onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[title, subtitle].filter(Boolean).join('. ')}
+      accessibilityLabel={[title, subtitle, value].filter(Boolean).join('. ')}
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
       {leading}
@@ -224,6 +230,7 @@ function LinkRow({
         <Text style={styles.title}>{title}</Text>
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       </View>
+      {value ? <Text style={styles.value}>{value}</Text> : null}
       <SymbolView
         name="chevron.right"
         size={14}
@@ -236,6 +243,8 @@ function LinkRow({
 }
 
 const FACE = 28;
+
+const OVERLAP = 10;
 
 const styles = StyleSheet.create({
   row: {
@@ -251,7 +260,10 @@ const styles = StyleSheet.create({
   },
   faces: {
     flexDirection: 'row',
-    gap: space.x1,
+    paddingLeft: OVERLAP,
+  },
+  face: {
+    marginLeft: -OVERLAP,
   },
   labels: {
     flex: 1,
@@ -265,6 +277,10 @@ const styles = StyleSheet.create({
   subtitle: {
     color: color.label2,
     fontSize: text.subhead,
+  },
+  value: {
+    color: color.label2,
+    fontSize: text.body,
   },
   waiting: {
     opacity: 0.5,
