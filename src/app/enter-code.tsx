@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
-import { router } from 'expo-router';
+import { router, useCanGoBack } from 'expo-router';
 
 import { PrimaryButton } from '@/components/Buttons';
 import { ErrorText, Title } from '@/components/Header';
@@ -16,15 +16,17 @@ import { MIN_TAP, color, radius, space } from '@/theme/tokens';
 /**
  * Screen 2b. It is both the "No invitations yet" screen the launch table
  * sends a crewless person to, and the code entry that screen 2's "Enter a
- * code" pushes (S2-7). The only difference is the back button, which shows
- * when there is somewhere to go back to.
+ * code" pushes (S2-7). Pushed, it has a back button, and its title does not
+ * say there are no invitations to a person who has one.
  */
 export default function EnterCode() {
-  const { refresh } = useFirstRun();
+  const { invitations, refresh } = useFirstRun();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const canGoBack = router.canGoBack();
+  // The hook, not router.canGoBack(): during the first render after a push that
+  // still answers for the screen before, and the back button never showed.
+  const canGoBack = useCanGoBack();
 
   const onChange = useCallback((raw: string) => {
     // S2b-2: capitals, spaces and hyphens ignored, shown as two groups of four.
@@ -95,7 +97,7 @@ export default function EnterCode() {
       ) : null}
 
       <Title
-        title="No invitations yet"
+        title={invitations.length > 0 ? 'Enter a code' : 'No invitations yet'}
         subtitle="Tap your invite link again, or enter its code."
       />
 
