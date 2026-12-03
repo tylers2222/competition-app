@@ -13,6 +13,10 @@ Verified facts about the libraries and tools in this app. One heading per librar
 - `npx expo export --platform ios` bundles the JavaScript and the assets with no native toolchain, so it runs on `ubuntu-latest` and takes about a minute. It writes `dist/`. `EXPO_PUBLIC_*` values are inlined into the bundle but no module is executed, so placeholders are enough to bundle. Source: the Bundle job of competition-app PR #6 (run 46212864562), and https://docs.expo.dev/more/expo-cli.md. Checked 29 Nov 2026.
 - `app.json` has no `ios.bundleIdentifier` yet. The Maestro workflow sets `dev.competition.app.ci` on the runner only, until Tyler picks the real one.
 
+## expo-router (SDK 58)
+
+- `router.canGoBack()` can return a stale value during render. To show or hide something, use the `useCanGoBack()` hook; call `router.canGoBack()` only in an effect or event handler. Source: the warning text in `node_modules/expo-router/build/global-state/router.js`, and Maestro run 47077848730, where the pushed screen had no back button. Checked 3 Dec 2026.
+
 ## react-native-nitro-modules
 
 - 0.37.2 builds for the iOS Simulator on React Native 0.88.1 on a `macos-26` runner: `pod install` sets up ReactNativeCore from the prebuilt 0.88.1 artifacts, and `xcodebuild` compiles `RawPropsCompat.cpp`, copies the generated compatibility header and packages `libNitroModules.a` with no error, as do `@kingstinct/react-native-healthkit`'s generated `Hybrid*Spec.cpp` files. So margelo/nitro #2052 did not reproduce there. Measured in the Maestro job of competition-app PR #6 (run 46212864566, 01:49 to 02:14), whose build was cancelled 20 minutes later while compiling the expo pods, so this covers the nitro pod and not yet the whole app. Checked 29 Nov 2026.
@@ -127,3 +131,19 @@ Read from the published package (`lib/typescript/**`, `ios/*.swift`) for `@kings
 ## maestro-runner (test impact)
 
 - `maestro-runner test` (like `maestro test`) takes one or more flow files or folders (`<flowFiles>...`). A folder runs the flow files at its top level, so `.maestro/subflows/` is not run on its own. Source: https://docs.maestro.dev/maestro-cli/maestro-cli-commands-and-options.md (30 Nov 2026).
+
+## @supabase/supabase-js (2.119.2), a call that cannot reach the server
+
+Measured by pointing a real client at a closed port (127.0.0.1:9), at a host name that cannot resolve, and at a socket that accepts and never answers, on Node 22.23.4. `tests/integration/no-connection.test.ts` runs all of it. Checked 3 Dec 2026.
+
+- A failed REST or RPC fetch comes back in `error` as a **plain object**, not an `Error`: `{ message: "TypeError: fetch failed", details: "<the fetch error's stack, and its cause with the errno>", hint: "", code: "" }`. `String(it)` is therefore "[object Object]", which is what made an offline Join say "Something went wrong". postgrest-js builds it in its `then` (`node_modules/@supabase/postgrest-js/dist/index.mjs`, around line 445) and prefixes the message with the fetch error's `name`. A request given up on reads `"TimeoutError: The operation was aborted due to timeout"` instead. `code` is `""` for every one of these, and a SQLSTATE or `PGRST...` for anything the server answered.
+- Auth raises a real `Error`: `AuthRetryableFetchError`, `message` the fetch error's own message ("fetch failed"), `status` 0. It also raises that class with the server's text for HTTP 500, 501, 502, 503, 504 and Cloudflare's 520-530, so a 503 is not a lost connection. Source: `auth-js/dist/module/lib/fetch.js` `handleError`.
+- Storage raises `StorageUnknownError` (also a real `Error`, `message` the fetch error's message) for `upload` and `createSignedUrls` alike. A server that answered gives `StorageApiError` with a status. Source: `storage-js/dist/index.mjs` `handleError`.
+- postgrest-js retries an idempotent request (GET, HEAD, OPTIONS) three times with 1s, 2s and 4s backoff when the fetch rejects, so a failed `select` takes about 7 seconds to report. A POST (every `rpc`) reports at once, and an aborted request is never retried. Source: `fetchWithRetry` in `postgrest-js/dist/index.mjs`, measured.
+
+## fetch, as each of this app's runtimes words a failure
+
+- Expo 58 installs its own `fetch` over React Native's on native, unless `EXPO_PUBLIC_USE_RN_FETCH` is `1` or `true` (`node_modules/expo/src/winter/runtime.native.ts`). It rejects with a `FetchError` whose message is `` `fetch failed: ${the native reason}` `` and whose `name` stays "Error" (`expo/src/winter/fetch/FetchErrors.ts`), so the phone's reasons ("Could not connect to the server.", "The Internet connection appears to be offline.", "The request timed out.") all arrive behind "fetch failed". Read from the SDK 58 source, not run on a device.
+- React Native 0.88.1's own `fetch` is the `whatwg-fetch` 3.6.20 polyfill over XHR, which rejects with `new TypeError('Network request failed')` and no `cause` (`react-native/Libraries/Network/fetch.js`, `whatwg-fetch/dist/fetch.umd.js:567`). That is the wording to expect with `EXPO_PUBLIC_USE_RN_FETCH=1`.
+- Node 22's `fetch` rejects with `TypeError: fetch failed`, with the real reason in `cause` (`ECONNREFUSED`, `ENOTFOUND`). `AbortSignal.timeout()` rejects with a `TimeoutError` DOMException, "The operation was aborted due to timeout". Measured.
+- So "no connection" has no code to read anywhere in the stack, and `failureKind` in `src/lib/errors.ts` matches the text. The wordings that matter are "fetch failed" (Node and Expo), "Network request failed" (React Native), "Failed to fetch" and "network error" (the web build, not measured). A bare "timeout" must not be one of them: PostgreSQL says `canceling statement due to statement timeout` (SQLSTATE 57014) for a query of its own that ran too long, and that server answered.
