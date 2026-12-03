@@ -285,8 +285,10 @@ const rest = async (method, path, body, token = SERVICE_ROLE_KEY) => {
   await expectWaiting(home, homeGame, []);
   // The sleep streak above, in the numbers home-day-and-log.yaml asserts on
   // Your day, Item detail and Multipliers: 8 base points at x1.25 is +10.
-  const sleep = await as(home, 'my_item_detail',
-    { p_game_id: homeGame, p_item: 'sleep', p_local_date: localDay(0) });
+  // Read with `rest` and not `as`: this one answers with the day's status
+  // ('final'), which is not the ok/not-ok status `as` checks for.
+  const sleep = await rest('POST', '/rpc/my_item_detail',
+    { p_game_id: homeGame, p_item: 'sleep', p_local_date: localDay(0) }, home.token);
   const got = { streak: sleep.streak, multiplier: Number(sleep.multiplier), total: sleep.total };
   console.log(`Home Crew sleep today: ${JSON.stringify(got)}`);
   if (got.streak !== 3 || got.multiplier !== 1.25 || got.total !== 10) {
