@@ -1,0 +1,86 @@
+appId: ${APP_ID}
+name: Game setup, a new person starts a crew
+tags:
+  - game-setup
+---
+# SPEC 8, check 11. Robin has a name, no crew and no invitation
+# (seed-test-user.sh), so the launch table sends them to "No crew yet".
+- runFlow: subflows/launch-fresh.yaml
+- extendedWaitUntil:
+    visible:
+      id: "test-sign-in-setup-new-crew"
+    timeout: 20000
+- tapOn:
+    id: "test-sign-in-setup-new-crew"
+- extendedWaitUntil:
+    visible:
+      id: "no-crew-start-a-crew"
+    timeout: 30000
+- assertVisible:
+    id: "no-crew-enter-a-code"
+- takeScreenshot: 01-no-crew
+- tapOn:
+    id: "no-crew-start-a-crew"
+
+# "Maestro Crew" is the name the seed deletes before it runs again.
+- extendedWaitUntil:
+    visible:
+      id: "crew-name-field"
+    timeout: 10000
+- tapOn:
+    id: "crew-name-field"
+- inputText: "Maestro Crew"
+- takeScreenshot: 02-name-crew
+- tapOn:
+    id: "crew-name-continue"
+
+# The same four questions a joiner answers (C-2), as in onboarding-happy-path.
+- extendedWaitUntil:
+    visible: "Sets your targets. Only you see it."
+    timeout: 10000
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Targets differ by sex."
+    timeout: 10000
+- tapOn: "Female"
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Sets your food target."
+    timeout: 10000
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "What's your goal\\?"
+    timeout: 10000
+- tapOn: "Cutting\\. Lose fat"
+- takeScreenshot: 03-goal
+- tapOn: "Continue"
+
+# Photo, then Apple's Health sheet.
+- extendedWaitUntil:
+    visible: "Add a selfie"
+    timeout: 20000
+- tapOn: "Not now"
+- extendedWaitUntil:
+    visible: "Skip the logging"
+    timeout: 20000
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Allow"
+    timeout: 20000
+- tapOn:
+    text: "Turn On All"
+    optional: true
+- tapOn: "Allow"
+# First-run ends on the crew screen today; the frame goes straight to Home.
+# Either way the next step fails unless Home offers setup.
+- tapOn:
+    text: "Go to the board"
+    optional: true
+
+# Set the game, see the invite code, and Home shows the game.
+- runFlow: subflows/set-free-game.yaml
+- assertVisible:
+    id: "crew-invite-copy"
+- takeScreenshot: 04-invite-code
+- runFlow: subflows/home-shows-game-set.yaml
+- takeScreenshot: 05-home-game-set

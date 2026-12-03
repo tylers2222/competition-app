@@ -1,0 +1,22 @@
+# On Home with no game: takes the buy-in down to 0 and sets the game. Ends on
+# the crew screen, where the invite code is.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: "setup-set-the-game"
+    timeout: 30000
+# The amount the row opens on is Tyler's to decide, so this taps more often
+# than any starting amount needs. At 0 a tap does nothing.
+- repeat:
+    times: "10"
+    commands:
+      - tapOn:
+          id: "setup-buy-in-less"
+- takeScreenshot: set-free-game
+- tapOn:
+    id: "setup-set-the-game"
+- extendedWaitUntil:
+    visible:
+      id: "crew-invite-code"
+    timeout: 20000
