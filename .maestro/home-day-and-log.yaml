@@ -4,10 +4,7 @@ tags:
   - home
 ---
 # One launch, signed in as the seeded `home` person: Priya, 3rd of 4 in Home
-# Crew's running game (docs/local-sign-in.md, "The seeded people"). Replaces
-# the stubs home-the-board.yaml, home-your-day.yaml and home-log-a-task.yaml.
-# What their comments ask for and this flow cannot reach is in the PR, from
-# ~/scratch/iphone-tests/untested-home.md.
+# Crew's running game (docs/local-sign-in.md, "The seeded people").
 #
 # Every number below comes from the seed and the settings, not from the frame:
 # Priya is on 0.8 of every target, except sleep, which is on target for the
